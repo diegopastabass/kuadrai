@@ -18,6 +18,10 @@ Para pequeños negocios y emprendedores en Chile:
 - **Fraude**: comprobantes de transferencia falsos, pagos duplicados y proveedores que "cambian" su cuenta bancaria.
 - Los ERPs concilian **después**, al cierre de mes, y están pensados para el contador, no para el dueño del negocio.
 
+Algunas cifras: hay más de 1,2 millones de mipymes (98,5 % de las empresas); el 58 % de las facturas se paga fuera del plazo legal; y el 74 % de las pymes cobra sin herramientas especializadas.
+
+📄 Perfiles de usuario, mapa del dolor, comparación con alternativas y cómo kuadrai mejora sus vidas: [`docs/problematica.md`](docs/problematica.md)
+
 ## La solución
 
 kuadrai **concilia desde el origen**. Cada cobro nace como una **prefactura con un código de referencia**, así que el sistema sabe qué plata espera recibir, de quién y cuánto, incluso antes de que exista la factura. Cuando llega la transferencia, la identificación es casi segura.
