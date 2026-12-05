@@ -11,6 +11,10 @@ step "lint";      pnpm -r lint
 step "tests unitarios"; pnpm exec vitest run
 
 step "tests de Security Rules (emulador)"
+# Respaldo: si el PATH aún no tiene java (recién instalado), usa JAVA_HOME.
+if ! command -v java >/dev/null 2>&1 && [ -n "${JAVA_HOME:-}" ] && [ -x "${JAVA_HOME}/bin/java" ]; then
+  export PATH="${JAVA_HOME}/bin:$PATH"
+fi
 if command -v java >/dev/null 2>&1; then
   pnpm test:rules
 elif [ "${CI:-}" = "true" ]; then

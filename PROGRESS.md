@@ -8,8 +8,10 @@
 |---|---|---|---|---|
 | 2026-12-05 18:47 | T-00 | 147a053 | Prompt v5 en `docs/prompt-claude-code.md` | — |
 | 2026-12-05 18:58 | T-00 | c16bf2e | Monorepo pnpm, Next 16.5, packages, Firebase (emuladores, reglas deny-by-default + tests), `pnpm verify`, ADR-0001 | `pnpm verify` verde, `pnpm build` OK |
-| 2026-12-05 19:05 | T-01 | ee3dae3 | CI (verify + build, gitleaks, Semgrep, audit), pre-commit gitleaks, Dependabot | `pnpm audit`: 0 vulnerabilidades |
-| 2026-12-05 19:15 | T-02 | (este) | `AGENTS.md`, `CLAUDE.md`, `.kiro/steering`, `docs/payku.md`, `docs/tributario-cl.md`, `docs/open-finance.md` | — |
+| 2026-12-05 18:59 | T-01 | ee3dae3 | CI (verify + build, gitleaks, Semgrep, audit), pre-commit gitleaks, Dependabot | `pnpm audit`: 0 vulnerabilidades |
+| 2026-12-05 19:00 | T-02 | e0114ea | `AGENTS.md`, `CLAUDE.md`, `.kiro/steering`, `docs/payku.md`, `docs/tributario-cl.md`, `docs/open-finance.md` | — |
+| 2026-12-05 19:04 | T-03 | 15d1d83 | 8 subagentes, skills mover-plata-cl / payku-integracion / tributario-cl, settings con hooks (guard + lint) | 12 casos del hook guard en verde |
+| 2026-12-05 19:08 | T-01 | (este) | Fix CI: verify en Node 24 (rules-unit-testing 6 exige ≥ 24.12), build en Node 22; actions v5. Java 21 instalado en local | Tests de reglas 5/5 en local |
 
 ## Estado de la Fase 0
 
@@ -18,9 +20,9 @@
 - [x] `git push` funciona
 - [x] W0: investigación de Payku, SII/BHE y SFA (docs en `docs/`)
 - [x] T-00 monorepo · T-01 CI · T-02 contrato de agentes
-- [ ] T-03 subagentes, skills propias y `.claude/settings.json`
+- [x] T-03 subagentes, skills propias y `.claude/settings.json`
 - [ ] **Bloqueado (necesita al líder)**: proyecto Firebase en plan Blaze + backend de App Hosting con rollouts automáticos desactivados → deploy del hello world (criterio de salida de F0)
-- [ ] Java 21 en local para tests de reglas (en CI ya corre)
+- [x] Java 21 en local (tests de reglas 5/5)
 
 ## Decisiones y desvíos
 
