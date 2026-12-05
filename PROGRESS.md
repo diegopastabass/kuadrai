@@ -21,7 +21,7 @@
 - [x] W0: investigación de Payku, SII/BHE y SFA (docs en `docs/`)
 - [x] T-00 monorepo · T-01 CI · T-02 contrato de agentes
 - [x] T-03 subagentes, skills propias y `.claude/settings.json`
-- [ ] **Bloqueado (necesita al líder)**: cuenta GCP con prueba gratuita + proyecto Firebase en Blaze (ADR-0007) + backend de App Hosting con rollouts automáticos desactivados → deploy del hello world (criterio de salida de F0)
+- [ ] **Pendiente, asignado a otro integrante**: cuenta GCP con prueba gratuita + proyecto Firebase en Blaze + backend de App Hosting (guía en `docs/setup-gcp.md`). → deploy del hello world (criterio de salida de F0). Mientras tanto se avanza con W1 sobre emuladores
 - [x] Java 21 en local (tests de reglas 5/5)
 
 ## Decisiones y desvíos
