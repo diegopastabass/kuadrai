@@ -1,4 +1,9 @@
-# kuadrai
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/logos/concept-1-cuadre/horizontal/kuadrai-logo-concept1-horizontal-reversed.svg">
+    <img alt="kuadrAI" src="brand/logos/concept-1-cuadre/horizontal/kuadrai-logo-concept1-horizontal-full-color.svg" width="360">
+  </picture>
+</h1>
 
 > **Tu plata, cuadrada al toque.**
 > Cuadra + AI: un agente que concilia desde el origen, desde la prefactura hasta el pago.
