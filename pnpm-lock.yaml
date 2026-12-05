@@ -187,7 +187,7 @@ importers:
     devDependencies:
       '@firebase/rules-unit-testing':
         specifier: 6.0.0
-        version: 6.0.0(firebase@13.4.0(@types/react@19.3.3)(next@16.5.0(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0))
+        version: 6.0.0(firebase@13.4.0(@types/react@19.3.3)(next@16.5.0(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0))
       '@types/node':
         specifier: ^22.20.7
         version: 22.20.7
@@ -196,7 +196,7 @@ importers:
         version: 10.16.0(jiti@2.7.0)(supports-color@7.2.0)
       firebase:
         specifier: 13.4.0
-        version: 13.4.0(@types/react@19.3.3)(next@16.5.0(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)
+        version: 13.4.0(@types/react@19.3.3)(next@16.5.0(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)
       firebase-tools:
         specifier: 15.38.1
         version: 15.38.1(@types/node@22.20.7)(bare-buffer@3.7.4)(supports-color@7.2.0)
@@ -267,7 +267,11 @@ importers:
 
   packages/crypto: {}
 
-  packages/shared: {}
+  packages/shared:
+    dependencies:
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
 packages:
 
@@ -5379,7 +5383,7 @@ snapshots:
       '@firebase/util': 1.15.3
       tslib: 2.9.1
 
-  '@firebase/crashlytics@0.2.0(@firebase/app-types@0.9.6)(@firebase/app@0.16.7)(@types/react@19.3.3)(next@16.5.0(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)':
+  '@firebase/crashlytics@0.2.0(@firebase/app-types@0.9.6)(@firebase/app@0.16.7)(@types/react@19.3.3)(next@16.5.0(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)':
     dependencies:
       '@firebase/app': 0.16.7
       '@firebase/app-types': 0.9.6
@@ -5404,7 +5408,7 @@ snapshots:
       tslib: 2.9.1
     optionalDependencies:
       '@types/react': 19.3.3
-      next: 16.5.0(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      next: 16.5.0(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react: 19.3.1
     transitivePeerDependencies:
       - supports-color
@@ -5590,9 +5594,9 @@ snapshots:
       '@firebase/util': 1.15.3
       tslib: 2.9.1
 
-  '@firebase/rules-unit-testing@6.0.0(firebase@13.4.0(@types/react@19.3.3)(next@16.5.0(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0))':
+  '@firebase/rules-unit-testing@6.0.0(firebase@13.4.0(@types/react@19.3.3)(next@16.5.0(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0))':
     dependencies:
-      firebase: 13.4.0(@types/react@19.3.3)(next@16.5.0(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)
+      firebase: 13.4.0(@types/react@19.3.3)(next@16.5.0(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)
 
   '@firebase/storage-compat@0.4.6(@firebase/app-compat@0.5.23)(@firebase/app-types@0.9.6)(@firebase/app@0.16.7)':
     dependencies:
@@ -7966,7 +7970,7 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  firebase@13.4.0(@types/react@19.3.3)(next@16.5.0(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0):
+  firebase@13.4.0(@types/react@19.3.3)(next@16.5.0(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0):
     dependencies:
       '@firebase/ai': 3.1.0(@firebase/app-types@0.9.6)(@firebase/app@0.16.7)
       '@firebase/analytics': 0.10.26(@firebase/app@0.16.7)
@@ -7978,7 +7982,7 @@ snapshots:
       '@firebase/app-types': 0.9.6
       '@firebase/auth': 1.13.11(@firebase/app@0.16.7)
       '@firebase/auth-compat': 0.6.16(@firebase/app-compat@0.5.23)(@firebase/app-types@0.9.6)(@firebase/app@0.16.7)
-      '@firebase/crashlytics': 0.2.0(@firebase/app-types@0.9.6)(@firebase/app@0.16.7)(@types/react@19.3.3)(next@16.5.0(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)
+      '@firebase/crashlytics': 0.2.0(@firebase/app-types@0.9.6)(@firebase/app@0.16.7)(@types/react@19.3.3)(next@16.5.0(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)
       '@firebase/data-connect': 0.7.4(@firebase/app@0.16.7)
       '@firebase/database': 1.1.6
       '@firebase/database-compat': 2.1.8(@firebase/app-compat@0.5.23)(@firebase/app@0.16.7)
@@ -9068,6 +9072,35 @@ snapshots:
       - '@next/safe-image-optimization-wasm32'
       - '@types/node'
       - babel-plugin-macros
+
+  next@16.5.0(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+    dependencies:
+      '@next/env': 16.5.0
+      '@next/safe-image-optimization': 0.0.5
+      '@swc/helpers': 0.5.24
+      baseline-browser-mapping: 2.11.42
+      caniuse-lite: 1.0.30001830
+      postcss: 8.5.23
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+      styled-jsx: 5.1.6(@babel/core@7.29.17(supports-color@7.2.0))(react@19.3.1)
+    optionalDependencies:
+      '@next/swc-darwin-arm64': 16.5.0
+      '@next/swc-darwin-x64': 16.5.0
+      '@next/swc-linux-arm64-gnu': 16.5.0
+      '@next/swc-linux-arm64-musl': 16.5.0
+      '@next/swc-linux-x64-gnu': 16.5.0
+      '@next/swc-linux-x64-musl': 16.5.0
+      '@next/swc-win32-arm64-msvc': 16.5.0
+      '@next/swc-win32-x64-msvc': 16.5.0
+      '@opentelemetry/api': 1.9.1
+      sharp: 0.35.6(@types/node@22.20.7)
+    transitivePeerDependencies:
+      - '@babel/core'
+      - '@next/safe-image-optimization-wasm32'
+      - '@types/node'
+      - babel-plugin-macros
+    optional: true
 
   node-domexception@1.0.0: {}
 

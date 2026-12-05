@@ -1,0 +1,69 @@
+/**
+ * Nombres de colecciones de Firestore. Fuente única: no escribas strings de
+ * colecciones en otros lados. Toda colección nueva necesita su regla y su test
+ * en firestore.rules / tests/rules.
+ */
+export const COLLECTIONS = {
+  // Infraestructura (documento de stack)
+  users: "users",
+  runs: "runs",
+  approvals: "approvals",
+  audit: "audit",
+  // Contrapartes y SII
+  counterparties: "counterparties",
+  taxDocuments: "taxDocuments",
+  obligations: "obligations",
+  // Servicios a honorarios
+  agreements: "agreements",
+  services: "services",
+  confirmations: "confirmations",
+  receipts: "receipts",
+  // Cobros y pagos (Payku)
+  charges: "charges",
+  preparedPayments: "preparedPayments",
+  mandates: "mandates",
+  // Conciliación
+  bankMovements: "bankMovements",
+  reconciliations: "reconciliations",
+  rules: "reconciliationRules",
+  // Ejes del track
+  ledgers: "ledgers",
+  splits: "splits",
+  aliases: "aliases",
+  savingsGoals: "savingsGoals",
+  consents: "consents",
+  negotiations: "negotiations",
+} as const;
+
+export type CollectionName = (typeof COLLECTIONS)[keyof typeof COLLECTIONS];
+
+/**
+ * Colecciones "de usuario": el dueño (ownerUid) puede leer, nadie escribe desde
+ * el cliente. firestore.rules y tests/rules se generan contra esta lista.
+ */
+export const OWNER_READ_COLLECTIONS = [
+  COLLECTIONS.runs,
+  COLLECTIONS.approvals,
+  COLLECTIONS.audit,
+  COLLECTIONS.counterparties,
+  COLLECTIONS.taxDocuments,
+  COLLECTIONS.obligations,
+  COLLECTIONS.agreements,
+  COLLECTIONS.services,
+  COLLECTIONS.receipts,
+  COLLECTIONS.charges,
+  COLLECTIONS.preparedPayments,
+  COLLECTIONS.mandates,
+  COLLECTIONS.bankMovements,
+  COLLECTIONS.reconciliations,
+  COLLECTIONS.rules,
+  COLLECTIONS.ledgers,
+  COLLECTIONS.splits,
+  COLLECTIONS.aliases,
+  COLLECTIONS.savingsGoals,
+  COLLECTIONS.consents,
+  COLLECTIONS.negotiations,
+] as const;
+
+/** Colecciones sin ninguna lectura desde el cliente (solo servidor). */
+export const SERVER_ONLY_COLLECTIONS = [COLLECTIONS.confirmations] as const;
