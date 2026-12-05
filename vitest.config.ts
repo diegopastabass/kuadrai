@@ -4,7 +4,7 @@ import { defineConfig } from "vitest/config";
 // tests/rules y corren aparte contra el emulador (pnpm test:rules).
 export default defineConfig({
   test: {
-    include: ["packages/**/*.test.ts", "functions/**/*.test.ts", "apps/web/src/**/*.test.{ts,tsx}"],
+    include: ["packages/**/*.test.ts", "harness/**/*.test.ts", "functions/**/*.test.ts", "apps/web/src/**/*.test.{ts,tsx}"],
     exclude: ["**/node_modules/**", "tests/**"],
   },
 });

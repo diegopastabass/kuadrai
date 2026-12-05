@@ -1,1 +1,6 @@
-{ "projects": { "default": "demo-kuadrai" } }
+{
+  "projects": {
+    "default": "demo-kuadrai",
+    "prod": "kuadrai"
+  }
+}
