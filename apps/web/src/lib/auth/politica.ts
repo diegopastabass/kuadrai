@@ -131,14 +131,25 @@ export function esRutaProtegida(pathname: string): boolean {
 export type DecisionProxy = { tipo: "seguir" } | { tipo: "redirigir"; destino: string };
 
 /**
- * Chequeo optimista del proxy: solo mira si existe la cookie. La verificación
- * criptográfica la hace el layout de `(app)` en el servidor.
+ * Header interno que el proxy fija con la ruta pedida (pathname + search) para
+ * que el servidor pueda redirigir a /login?next=… cuando la cookie es inválida.
+ * El proxy siempre lo sobrescribe; igual se sanea antes de usarlo.
+ */
+export const HEADER_RUTA = "x-kuadrai-ruta";
+
+/** URL de login con `next` saneado (o sin `next` si no es una ruta interna segura). */
+export function urlLogin(next: string | null | undefined): string {
+  const seguro = sanitizarNext(next);
+  return seguro ? `${RUTA_LOGIN}?next=${encodeURIComponent(seguro)}` : RUTA_LOGIN;
+}
+
+/**
+ * Chequeo optimista del proxy: solo mira si existe la cookie. La frontera real
+ * es `requerirSesion()` (DAL) en cada página, route handler y Server Action.
  */
 export function decidirProxy(entrada: { pathname: string; search: string; tieneCookie: boolean }): DecisionProxy {
   if (!esRutaProtegida(entrada.pathname) || entrada.tieneCookie) return { tipo: "seguir" };
-  const next = sanitizarNext(`${entrada.pathname}${entrada.search}`);
-  const destino = next ? `${RUTA_LOGIN}?next=${encodeURIComponent(next)}` : RUTA_LOGIN;
-  return { tipo: "redirigir", destino };
+  return { tipo: "redirigir", destino: urlLogin(`${entrada.pathname}${entrada.search}`) };
 }
 
 const JWT_RE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*$/;
@@ -153,6 +164,59 @@ const CuerpoSesionSchema = z.strictObject({ idToken: z.string().min(1).max(8192)
 export function parsearCuerpoSesion(body: unknown): { idToken: string } | null {
   const r = CuerpoSesionSchema.safeParse(body);
   return r.success ? r.data : null;
+}
+
+/** ¿El `Content-Type` es JSON? (POST /api/session responde 415 si no). */
+export function esContentTypeJson(contentType: string | null): boolean {
+  return typeof contentType === "string" && contentType.trim().toLowerCase().startsWith("application/json");
+}
+
+/**
+ * Primer valor de `x-forwarded-host` (puede venir como lista "a, b" si hay
+ * varios proxies); si no hay, el header `host`.
+ */
+export function hostDePeticion(xForwardedHost: string | null, host: string | null): string | null {
+  const primero = xForwardedHost?.split(",")[0]?.trim();
+  if (primero) return primero;
+  const h = host?.trim();
+  return h ? h : null;
+}
+
+/** Normaliza un origen http(s) a `protocolo://host[:puerto]` o `null`. */
+function normalizarOrigen(valor: string): string | null {
+  try {
+    const url = new URL(valor.trim());
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    return url.origin.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/** Parsea `KUADRAI_ORIGEN_APP` ("https://a.cl,https://b.cl") a orígenes normalizados. */
+export function parsearOrigenesPermitidos(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((v) => normalizarOrigen(v))
+    .filter((v): v is string => v !== null);
+}
+
+/**
+ * Chequeo CSRF de /api/session. Si hay lista de orígenes permitidos
+ * (`KUADRAI_ORIGEN_APP`), `Origin` debe estar en ella; si no, debe coincidir
+ * con el host de la petición.
+ */
+export function origenPermitido(
+  origin: string | null,
+  entrada: { host: string | null; permitidos: readonly string[] },
+): boolean {
+  if (entrada.permitidos.length > 0) {
+    if (!origin || origin === "null") return false;
+    const normalizado = normalizarOrigen(origin);
+    return normalizado !== null && entrada.permitidos.includes(normalizado);
+  }
+  return esMismoOrigen(origin, entrada.host);
 }
 
 /**

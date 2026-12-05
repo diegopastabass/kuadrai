@@ -1,17 +1,17 @@
 import { Suspense } from "react";
-import { redirect } from "next/navigation";
 import { Stack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
-import { verificarSesion } from "@/lib/auth/session";
+import { requerirSesion } from "@/lib/auth/session";
 
 /**
- * Layout de la app protegida. Verifica la session cookie en el servidor
- * (firma + revocación) y redirige a /login si no es válida. El proxy solo hace
- * el chequeo optimista de presencia de la cookie.
+ * Layout de la app protegida. Es **UX, no frontera de seguridad**: evita
+ * pintar la app a quien no tiene sesión y lo manda a /login?next=… Los layouts
+ * no se re-renderizan en cada navegación ni protegen route handlers o Server
+ * Actions, así que cada página, handler, action y acceso a datos llama
+ * `requerirSesion()` por su cuenta (patrón DAL, ver apps/web/AGENTS.md).
  *
  * Con `cacheComponents`, leer `cookies()` fuera de un <Suspense> es error de
- * build: la guardia va dentro de un boundary y los hijos solo se renderizan
- * cuando la sesión ya está verificada.
+ * build: la guardia va dentro de un boundary.
  */
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -28,7 +28,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 }
 
 async function GuardiaSesion({ children }: { children: React.ReactNode }) {
-  const sesion = await verificarSesion();
-  if (!sesion) redirect("/login");
+  // Sin argumento: `next` sale de la ruta que dejó el proxy.
+  await requerirSesion();
   return children;
 }

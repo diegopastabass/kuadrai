@@ -1,12 +1,11 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { redirect } from "next/navigation";
 import type { Rol } from "@kuadrai/shared";
 import { Card } from "@astryxdesign/core/Card";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Stack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
-import { verificarSesion } from "@/lib/auth/session";
+import { requerirSesion } from "@/lib/auth/session";
 import { BotonCerrarSesion } from "./boton-cerrar-sesion";
 
 export const metadata: Metadata = { title: "Inicio" };
@@ -31,9 +30,8 @@ export default function DashboardPage() {
 }
 
 async function ResumenSesion() {
-  // `verificarSesion` usa React `cache`: no repite la verificación del layout.
-  const sesion = await verificarSesion();
-  if (!sesion) redirect("/login");
+  // Frontera DAL. `verificarSesion` usa React `cache`: no repite la verificación del layout.
+  const sesion = await requerirSesion("/dashboard");
   const roles = sesion.roles.map((r) => NOMBRE_ROL[r]);
   return (
     <Card padding={6} width="100%">

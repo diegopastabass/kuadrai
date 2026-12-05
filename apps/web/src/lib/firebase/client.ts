@@ -11,6 +11,7 @@
  */
 import { getApp, getApps, initializeApp, type FirebaseApp, type FirebaseOptions } from "firebase/app";
 import { connectAuthEmulator, getAuth, inMemoryPersistence, initializeAuth, type Auth } from "firebase/auth";
+import { validarEmuladoresCliente } from "./entorno";
 
 const PROYECTO_DEMO = "demo-kuadrai";
 const HOST_EMULADOR_AUTH = "http://127.0.0.1:9099";
@@ -52,8 +53,14 @@ function configDesdeAppHosting(): FirebaseOptions | null {
 
 export function appCliente(): FirebaseApp {
   if (getApps().length > 0) return getApp();
-  if (usaEmuladores) return initializeApp(CONFIG_EMULADOR);
   const config = configDesdeVariablesPublicas() ?? configDesdeAppHosting();
+  // Emuladores + build de producción + proyecto real = error (ver entorno.ts).
+  validarEmuladoresCliente({
+    emuladoresExplicitos: process.env.NEXT_PUBLIC_USE_EMULATORS === "true",
+    produccion: process.env.NODE_ENV === "production",
+    proyectoConfigurado: config?.projectId ?? null,
+  });
+  if (usaEmuladores) return initializeApp(CONFIG_EMULADOR);
   return config ? initializeApp(config) : initializeApp();
 }
 

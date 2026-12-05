@@ -1,21 +1,29 @@
 /**
  * POST   /api/session → canjea un ID token por la session cookie (204 o 401).
  * DELETE /api/session → revoca los refresh tokens y borra la cookie (204).
- * Ambos exigen mismo origen (header `Origin`) contra CSRF. Respuestas
- * genéricas: no se filtran errores internos ni se loguean tokens.
+ * Ambos exigen origen permitido (header `Origin`) contra CSRF: contra la lista
+ * `KUADRAI_ORIGEN_APP` (orígenes separados por coma) si existe, o contra el
+ * host de la petición. POST exige `Content-Type: application/json` (415).
+ * Respuestas genéricas: no se filtran errores internos ni se loguean tokens.
  */
 import { NextResponse, type NextRequest } from "next/server";
-import { COOKIE_SESION, esMismoOrigen, parsearCuerpoSesion } from "@/lib/auth/politica";
+import {
+  COOKIE_SESION,
+  esContentTypeJson,
+  hostDePeticion,
+  origenPermitido,
+  parsearCuerpoSesion,
+  parsearOrigenesPermitidos,
+} from "@/lib/auth/politica";
 import { cerrarSesion, crearCookieSesion, opcionesCookie, opcionesCookieBorrado } from "@/lib/auth/session";
 
 const SIN_CACHE = { "Cache-Control": "no-store" };
 
-function hostDe(request: NextRequest): string | null {
-  return request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-}
-
 function mismoOrigen(request: NextRequest): boolean {
-  return esMismoOrigen(request.headers.get("origin"), hostDe(request));
+  return origenPermitido(request.headers.get("origin"), {
+    host: hostDePeticion(request.headers.get("x-forwarded-host"), request.headers.get("host")),
+    permitidos: parsearOrigenesPermitidos(process.env.KUADRAI_ORIGEN_APP),
+  });
 }
 
 function noAutorizado(): NextResponse {
@@ -24,6 +32,9 @@ function noAutorizado(): NextResponse {
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!mismoOrigen(request)) return noAutorizado();
+  if (!esContentTypeJson(request.headers.get("content-type"))) {
+    return NextResponse.json({ error: "Tipo de contenido no soportado" }, { status: 415, headers: SIN_CACHE });
+  }
 
   let cuerpo: unknown;
   try {

@@ -8,18 +8,21 @@ import "server-only";
  * traducen a "sin sesión".
  */
 import { cache } from "react";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
 import type { Rol } from "@kuadrai/shared";
 import { authAdmin } from "../firebase/admin";
 import {
   COOKIE_SESION,
   DURACION_SESION_MS,
+  HEADER_RUTA,
   loginReciente,
   opcionesBorrarCookie,
   opcionesCookieSesion,
   rolesDesdeClaims,
   type EntornoCookie,
   type OpcionesCookie,
+  urlLogin,
 } from "./politica";
 
 export interface Sesion {
@@ -48,8 +51,9 @@ export function opcionesCookieBorrado(): OpcionesCookie {
  * Devuelve `null` ante cualquier problema (el caller responde 401 genérico).
  */
 export async function crearCookieSesion(idToken: string): Promise<string | null> {
+  // Fuera del try: una configuración insegura (entorno.ts) debe fallar fuerte.
+  const auth = authAdmin();
   try {
-    const auth = authAdmin();
     const decodificado = await auth.verifyIdToken(idToken, true);
     if (!loginReciente(decodificado.auth_time, Date.now())) return null;
     return await auth.createSessionCookie(idToken, { expiresIn: DURACION_SESION_MS });
@@ -66,13 +70,27 @@ export async function crearCookieSesion(idToken: string): Promise<string | null>
 export const verificarSesion = cache(async (): Promise<Sesion | null> => {
   const valor = (await cookies()).get(COOKIE_SESION)?.value;
   if (!valor) return null;
+  const auth = authAdmin();
   try {
-    const claims = await authAdmin().verifySessionCookie(valor, true);
+    const claims = await auth.verifySessionCookie(valor, true);
     return { uid: claims.uid, roles: rolesDesdeClaims(claims) };
   } catch {
     return null;
   }
 });
+
+/**
+ * Frontera de autorización (patrón DAL): toda página, route handler, Server
+ * Action y acceso a datos la llama. Verifica la cookie (firma + revocación) y,
+ * si no hay sesión, redirige a `/login?next=…`. `next` es la ruta indicada o,
+ * por defecto, la que el proxy dejó en `HEADER_RUTA`; siempre se sanea.
+ */
+export async function requerirSesion(next?: string): Promise<Sesion> {
+  const sesion = await verificarSesion();
+  if (sesion) return sesion;
+  const ruta = next ?? (await headers()).get(HEADER_RUTA);
+  redirect(urlLogin(ruta));
+}
 
 /**
  * Revoca los refresh tokens del usuario de la cookie actual (cierra todas sus
@@ -81,8 +99,8 @@ export const verificarSesion = cache(async (): Promise<Sesion | null> => {
 export async function cerrarSesion(): Promise<void> {
   const valor = (await cookies()).get(COOKIE_SESION)?.value;
   if (!valor) return;
+  const auth = authAdmin();
   try {
-    const auth = authAdmin();
     // Sin chequeo de revocación: si ya estaba revocada, igual queremos cerrar.
     const claims = await auth.verifySessionCookie(valor, false);
     await auth.revokeRefreshTokens(claims.sub);

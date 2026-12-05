@@ -4,7 +4,12 @@ import {
   DURACION_SESION_S,
   decidirProxy,
   destinoTrasLogin,
+  esContentTypeJson,
   esMismoOrigen,
+  hostDePeticion,
+  origenPermitido,
+  parsearOrigenesPermitidos,
+  urlLogin,
   esRutaProtegida,
   loginReciente,
   opcionesBorrarCookie,
@@ -183,5 +188,70 @@ describe("esMismoOrigen", () => {
     expect(esMismoOrigen("https://app.kuadrai.cl", null)).toBe(false);
     expect(esMismoOrigen("file://app.kuadrai.cl", "app.kuadrai.cl")).toBe(false);
     expect(esMismoOrigen("no-url", "localhost:3000")).toBe(false);
+  });
+});
+
+describe("urlLogin", () => {
+  it("agrega next saneado", () => {
+    expect(urlLogin("/dashboard")).toBe("/login?next=%2Fdashboard");
+    expect(urlLogin("/runs/1?a=b")).toBe("/login?next=%2Fruns%2F1%3Fa%3Db");
+  });
+  it("sin next o con next malicioso → /login a secas", () => {
+    expect(urlLogin(null)).toBe("/login");
+    expect(urlLogin(undefined)).toBe("/login");
+    expect(urlLogin("//evil.com")).toBe("/login");
+    expect(urlLogin("https://evil.com")).toBe("/login");
+    expect(urlLogin("/\\evil")).toBe("/login");
+  });
+});
+
+describe("esContentTypeJson", () => {
+  it("acepta application/json con o sin charset", () => {
+    expect(esContentTypeJson("application/json")).toBe(true);
+    expect(esContentTypeJson("application/json; charset=utf-8")).toBe(true);
+    expect(esContentTypeJson("Application/JSON")).toBe(true);
+  });
+  it("rechaza otros tipos y ausencia", () => {
+    expect(esContentTypeJson(null)).toBe(false);
+    expect(esContentTypeJson("")).toBe(false);
+    expect(esContentTypeJson("text/plain")).toBe(false);
+    expect(esContentTypeJson("application/x-www-form-urlencoded")).toBe(false);
+    expect(esContentTypeJson("multipart/form-data")).toBe(false);
+  });
+});
+
+describe("hostDePeticion", () => {
+  it("toma solo el primer valor de x-forwarded-host", () => {
+    expect(hostDePeticion("app.kuadrai.cl, evil.com", "interno:8080")).toBe("app.kuadrai.cl");
+    expect(hostDePeticion(" app.kuadrai.cl ", null)).toBe("app.kuadrai.cl");
+  });
+  it("cae a host si no hay x-forwarded-host útil", () => {
+    expect(hostDePeticion(null, "localhost:3000")).toBe("localhost:3000");
+    expect(hostDePeticion("", "localhost:3000")).toBe("localhost:3000");
+    expect(hostDePeticion(" , evil.com", "localhost:3000")).toBe("localhost:3000");
+    expect(hostDePeticion(null, null)).toBeNull();
+  });
+});
+
+describe("orígenes permitidos (KUADRAI_ORIGEN_APP)", () => {
+  it("parsea y normaliza la lista, descartando basura", () => {
+    expect(parsearOrigenesPermitidos("https://app.kuadrai.cl, https://KUADRAI.web.app/ ,nada,ftp://x.cl")).toEqual([
+      "https://app.kuadrai.cl",
+      "https://kuadrai.web.app",
+    ]);
+    expect(parsearOrigenesPermitidos(undefined)).toEqual([]);
+    expect(parsearOrigenesPermitidos("")).toEqual([]);
+  });
+  it("con lista, Origin debe estar en ella (el host no importa)", () => {
+    const permitidos = ["https://app.kuadrai.cl"];
+    expect(origenPermitido("https://app.kuadrai.cl", { host: "interno:8080", permitidos })).toBe(true);
+    expect(origenPermitido("https://evil.com", { host: "evil.com", permitidos })).toBe(false);
+    expect(origenPermitido("http://app.kuadrai.cl", { host: "app.kuadrai.cl", permitidos })).toBe(false);
+    expect(origenPermitido(null, { host: "app.kuadrai.cl", permitidos })).toBe(false);
+    expect(origenPermitido("null", { host: "app.kuadrai.cl", permitidos })).toBe(false);
+  });
+  it("sin lista, compara contra el host", () => {
+    expect(origenPermitido("http://localhost:3000", { host: "localhost:3000", permitidos: [] })).toBe(true);
+    expect(origenPermitido("https://evil.com", { host: "localhost:3000", permitidos: [] })).toBe(false);
   });
 });
