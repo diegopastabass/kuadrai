@@ -18,7 +18,14 @@
 | 2026-12-05 19:22 | T-04 (contrato) | 4822224 | Reglas de lectura por dueño para las 20 colecciones del dominio | 90 tests de reglas |
 | 2026-12-05 19:30 | T-04 (contrato) | b3741e8 | Correcciones del security-auditor (PII sellada, montos enteros, url https) | auditor OK, CI verde |
 | 2026-12-05 19:45 | T-07 (contrato) | d645e52 | Astryx 0.7.19 con tema kuadrAI (Gruvbox · Aqua), ADR-0006, `docs/design-system.md` | `docs/evidence/T-07-portada-*.jpg` |
-| 2026-12-05 19:55 | W1 (contrato) | (este) | Paquete `@kuadrai/seed`, contrato `FieldSealer`/`KeyWrapper` en crypto, deps de auth en web (firebase, firebase-admin, server-only), fichas W1 | `pnpm verify` verde |
+| 2026-12-05 19:55 | W1 (contrato) | b06db5a | Paquete `@kuadrai/seed`, contrato `FieldSealer`/`KeyWrapper` en crypto, deps de auth en web (firebase, firebase-admin, server-only), fichas W1 | `pnpm verify` verde |
+| 2026-12-05 20:05 | T-04 (contrato) | 28e115d | tipoCambio > 0; tests de reglas de listado por ownerUid | 111 tests de reglas |
+| 2026-12-05 20:15 | Ronda 1 | e424733 | Hallazgos del verificador: hook guard (+refspec, -n, pnpm exec deploy, .env entre comillas) con 25 tests, permiso acotado, test de storage.rules, Dependabot (sin mayores de @types/node/TS), alias `prod` | 113 tests de reglas |
+| 2026-12-05 20:30 | T-06 | ab4b474 | Envelope AES-256-GCM, blind index, auditoría encadenada; KEK de prueba solo en `/testing` con guard; `firmasIguales` estricta | auditor BLOQUEA → OK, 51 tests |
+| 2026-12-05 20:30 | T-04 | afa465c | Seed determinista (4 usuarios, 79 docs, 16 colecciones), PII sellada, CLI solo emuladores | carga real ×2 en emuladores |
+| 2026-12-05 20:30 | T-07 | f15cedb | Página `/estilo` + `components/brand`; contraste AA del botón primario (4,53:1) | `docs/evidence/T-07-estilo-*.jpg` |
+| 2026-12-05 20:30 | T-05 | a3c78ae | Login, session cookie `__session`, `/api/session`, proxy y `/dashboard` | auditor OK, 46 tests |
+| 2026-12-05 20:50 | T-05 | 1f5c994 | Hallazgos M1/M2/B1/B2 del auditor; E2E manual de login/logout con seed en emuladores | 66 tests web, login OK |
 
 ## Estado de la Fase 0
 
@@ -28,11 +35,11 @@
 - [x] W0: investigación de Payku, SII/BHE y SFA (docs en `docs/`)
 - [x] T-00 monorepo · T-01 CI · T-02 contrato de agentes
 - [x] T-03 subagentes, skills propias y `.claude/settings.json`
-- [ ] **Pendiente, asignado a otro integrante**: cuenta GCP con prueba gratuita + proyecto Firebase en Blaze + backend de App Hosting (guía en `docs/setup-gcp.md`). → deploy del hello world (criterio de salida de F0). Mientras tanto se avanza con W1 sobre emuladores
+- [~] **Proyecto Firebase real creado por otro integrante** (projectId `kuadrai`, alias `prod`). Falta: Blaze/App Hosting confirmados (guía en `docs/setup-gcp.md`). → deploy del hello world (criterio de salida de F0). Mientras tanto se avanza con W1 sobre emuladores
 - [x] Java 21 en local (tests de reglas 5/5)
 
 
-## Oleada W1 (en curso, sobre emuladores)
+## Oleada W1 (integrada ✔; queda E2E automatizado con Playwright para W6)
 
 Archivos compartidos (`packages/shared`, `firestore.rules`, `AGENTS.md`, `package.json`, `pnpm-lock.yaml`, `next.config.ts`, `layout.tsx`, `globals.css`) **solo los edita el líder**. Ningún subagente hace commit, push ni `pnpm add`.
 
@@ -73,6 +80,10 @@ Archivos compartidos (`packages/shared`, `firestore.rules`, `AGENTS.md`, `packag
 | Webhook de Payku sin firma documentada → siempre reconsultar estado | Spec OpenAPI | `docs/payku.md` |
 
 ## Riesgos abiertos
+
+- `server-only` aún no protege `@kuadrai/crypto` (hallazgo 6 de T-06, pendiente).
+- Seed: RUT en rangos 33M/99M sin garantía formal de ser ficticios; la diferencia del caso Rodrigo se modela como IVA retenido (validar con carril B).
+- Colecciones sin seed: mandates, preparedPayments, negotiations, splits, runs, approvals, audit.
 
 - Next.js 16.5 aún no figura como activo en App Hosting: se valida con el primer deploy.
 - Columnas del CSV del RCV no verificadas: pedir un archivo real anonimizado antes del parser (T-08/RcvArchivoAdapter).
