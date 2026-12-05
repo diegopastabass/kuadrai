@@ -48,6 +48,8 @@ export const EstadoCobroProveedorSchema = z.object({
   monto: ClpPositivoSchema,
   moneda: z.literal("CLP"),
   pagadoEn: z.number().int().optional(),
+  /** `payment.verification_key` de Payku: si el webhook trae otra, no se concilia. */
+  verificationKey: z.string().max(200).optional(),
 });
 export type EstadoCobroProveedor = z.infer<typeof EstadoCobroProveedorSchema>;
 

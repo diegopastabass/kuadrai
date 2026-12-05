@@ -25,6 +25,12 @@ export const ChargeSchema = DocBaseSchema.extend({
   pagadoEn: InstanteSchema.optional(),
   /** Último estado consultado en la API del proveedor (nunca solo el webhook). */
   verificadoEn: InstanteSchema.optional(),
+  /** Última reconsulta al proveedor (cooldown del webhook, 30 s). */
+  ultimaConsultaEn: InstanteSchema.optional(),
+  /** Último motivo de error/rechazo auditado: evita repetir eventos iguales. Solo códigos, sin PII. */
+  ultimoMotivo: z.string().max(120).optional(),
+  /** Una notificación cayó en enfriamiento con el cobro en curso: falta reconsultar ("Actualizar estado"). */
+  reconsultaPendiente: z.boolean().optional(),
 });
 export type Charge = z.infer<typeof ChargeSchema>;
 
