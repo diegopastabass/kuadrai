@@ -1,0 +1,40 @@
+# PROGRESS — bitácora de kuadrAI
+
+> Principal evidencia de progreso (sin PRs). Una fila por push: hora, tarea, commit, logro, evidencia.
+
+## Bitácora
+
+| Hora (CLT) | Tarea | Commit | Qué se logró | Evidencia |
+|---|---|---|---|---|
+| 2026-12-05 18:47 | T-00 | 147a053 | Prompt v5 en `docs/prompt-claude-code.md` | — |
+| 2026-12-05 18:58 | T-00 | c16bf2e | Monorepo pnpm, Next 16.5, packages, Firebase (emuladores, reglas deny-by-default + tests), `pnpm verify`, ADR-0001 | `pnpm verify` verde, `pnpm build` OK |
+| 2026-12-05 19:05 | T-01 | ee3dae3 | CI (verify + build, gitleaks, Semgrep, audit), pre-commit gitleaks, Dependabot | `pnpm audit`: 0 vulnerabilidades |
+| 2026-12-05 19:15 | T-02 | (este) | `AGENTS.md`, `CLAUDE.md`, `.kiro/steering`, `docs/payku.md`, `docs/tributario-cl.md`, `docs/open-finance.md` | — |
+
+## Estado de la Fase 0
+
+- [x] Leer README, documento de stack, skills, marco legal y problemática
+- [x] `develop` no tiene commits fuera de `main` → nada que integrar (no se borró)
+- [x] `git push` funciona
+- [x] W0: investigación de Payku, SII/BHE y SFA (docs en `docs/`)
+- [x] T-00 monorepo · T-01 CI · T-02 contrato de agentes
+- [ ] T-03 subagentes, skills propias y `.claude/settings.json`
+- [ ] **Bloqueado (necesita al líder)**: proyecto Firebase en plan Blaze + backend de App Hosting con rollouts automáticos desactivados → deploy del hello world (criterio de salida de F0)
+- [ ] Java 21 en local para tests de reglas (en CI ya corre)
+
+## Decisiones y desvíos
+
+| Decisión | Motivo | Dónde |
+|---|---|---|
+| TypeScript 5.9 en vez de 7.x | Evitar el compilador nativo nuevo con Next 16.5 | ADR-0001 |
+| Emuladores con proyecto `demo-kuadrai` | Corren sin proyecto real ni credenciales | `.firebaserc` |
+| `verify` omite tests de reglas si no hay Java en local; en CI son obligatorios | No bloquear al equipo; CI garantiza | `harness/scripts/verify.sh` |
+| Línea 17 del prompt ("pagos desde la wallet de Payku") contradice §6.0 y `cumplimiento-cl` → **manda §6.0**: solo PayIn, sin payouts | Regla legal 1 (no tocar la plata) | `AGENTS.md`, `docs/payku.md` |
+| SFA: vigencia **julio 2027**; el nombre "ATENA" no se pudo verificar → en UI/pitch decir "sandbox de la CMF" | Investigación W0 sobre NCG 569 | `docs/open-finance.md` |
+| Webhook de Payku sin firma documentada → siempre reconsultar estado | Spec OpenAPI | `docs/payku.md` |
+
+## Riesgos abiertos
+
+- Next.js 16.5 aún no figura como activo en App Hosting: se valida con el primer deploy.
+- Columnas del CSV del RCV no verificadas: pedir un archivo real anonimizado antes del parser (T-08/RcvArchivoAdapter).
+- Feriados 2026–2027 desde fuente secundaria: confirmar con BCN.
