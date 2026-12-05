@@ -28,6 +28,7 @@
 | 2026-12-05 20:50 | T-05 | 1f5c994 | Hallazgos M1/M2/B1/B2 del auditor; E2E manual de login/logout con seed en emuladores | 66 tests web, login OK |
 | 2026-12-05 22:50 | Diseño | 62a9bb1 | Prototipo de baja fidelidad (13 pantallas: Hoy, Modo cuadre, chat, honorarios, ejes del track) en `docs/prototipo/` | Revisado en navegador, sin errores de consola |
 | 2026-12-05 21:20 | W2 (contrato) | (este) | Ports PaymentProvider/SiiConnector/OpenFinanceProvider, tablas retención/feriados/plazos, @kuadrai/integrations, sealer/auditoría/Firestore Admin en web, navegación, fichas W2 | `pnpm verify` verde |
+| 2026-12-05 23:33 | Specs | (este) | SRS completo en `docs/specs/requerimientos.md`: 70 historias, 140 RF, RNF, SOLID, datos, interfaces, legal, trazabilidad de los 21 sub-ítems y 20 diagramas Mermaid | Diagramas validados con Mermaid 11, referencias HU↔RF verificadas |
 
 ## Estado de la Fase 0
 
