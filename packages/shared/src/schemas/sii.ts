@@ -69,7 +69,11 @@ export const TaxDocumentSchema = DocBaseSchema.extend({
   /** Monto en unidades menores de la moneda original (centavos), entero. */
   montoMonedaOriginalMinor: z.number().int().safe().optional(),
   /** Tipo de cambio como decimal en texto ("948.37") para no perder precisión; la conversión a CLP redondea en un solo helper. */
-  tipoCambio: z.object({ valor: z.string().regex(/^\d+(\.\d{1,6})?$/), fecha: FechaSchema, fuente: z.string().max(200) }).optional(),
+  tipoCambio: z.object({
+    valor: z.string().regex(/^\d+(\.\d{1,6})?$/).refine((v) => Number(v) > 0, { message: "tipoCambio debe ser mayor que 0" }),
+    fecha: FechaSchema,
+    fuente: z.string().max(200),
+  }).optional(),
   estadoPago: z.enum(["pendiente", "pagado_parcial", "pagado", "anulado"]),
   origen: z.enum(["mock", "rcv_archivo", "ocr", "manual"]),
 });

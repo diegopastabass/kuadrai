@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AgreementSchema, AliasSchema, ChargeSchema, ClpSchema, MandateSchema, RutSchema } from "./index";
+import { AgreementSchema, AliasSchema, ChargeSchema, ClpSchema, MandateSchema, RutSchema, TaxDocumentSchema } from "./index";
 
 const base = { id: "a1", ownerUid: "u1", creadoEn: 1, actualizadoEn: 1 };
 
@@ -55,5 +55,12 @@ describe("contratos Zod", () => {
       vigenteHasta: "2026-12-31", proposito: "x", firma: "jws", estado: "vigente", textoLegible: "x",
     });
     expect(r.success).toBe(false);
+  });
+
+  it("tipoCambio debe ser mayor que 0", () => {
+    const tc = TaxDocumentSchema.shape.tipoCambio.unwrap().shape.valor;
+    expect(tc.safeParse("948.37").success).toBe(true);
+    expect(tc.safeParse("0").success).toBe(false);
+    expect(tc.safeParse("0.000000").success).toBe(false);
   });
 });

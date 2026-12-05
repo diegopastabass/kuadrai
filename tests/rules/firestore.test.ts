@@ -6,7 +6,7 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from "@firebase/rules-unit-testing";
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, query, setDoc, where } from "firebase/firestore";
 import { OWNER_READ_COLLECTIONS, SERVER_ONLY_COLLECTIONS } from "../../packages/shared/src/schemas/collections";
 
 let env: RulesTestEnvironment;
@@ -55,6 +55,12 @@ describe.each(OWNER_READ_COLLECTIONS.map((c) => [c]))("%s", (c) => {
   it("anónimo no lee", async () => {
     await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), `${c}/d1`)));
   });
+  it("listar solo funciona filtrando por el propio ownerUid", async () => {
+    const db = env.authenticatedContext("ana").firestore();
+    await assertSucceeds(getDocs(query(collection(db, c), where("ownerUid", "==", "ana"))));
+    await assertFails(getDocs(collection(db, c)));
+    await assertFails(getDocs(query(collection(env.authenticatedContext("pedro").firestore(), c), where("ownerUid", "==", "ana"))));
+  });
   it("nadie escribe desde el cliente (ni el dueño)", async () => {
     await assertFails(setDoc(doc(env.authenticatedContext("ana").firestore(), `${c}/d1`), { ownerUid: "ana", x: 1 }));
     await assertFails(setDoc(doc(env.authenticatedContext("ana").firestore(), `${c}/nuevo`), { ownerUid: "ana" }));
@@ -68,7 +74,7 @@ describe("subcolecciones y escrituras de infraestructura", () => {
     });
     await assertFails(getDoc(doc(env.authenticatedContext("ana").firestore(), "charges/d1/notas/n1")));
   });
-  it("nadie escribe pasos de una corrida ni crea perfiles ajenos", async () => {
+  it("nadie escribe pasos de una corrida ni crea su propio perfil desde el cliente", async () => {
     await assertFails(setDoc(doc(env.authenticatedContext("ana").firestore(), "runs/r1/steps/2"), { n: 2 }));
     await assertFails(setDoc(doc(env.authenticatedContext("pedro").firestore(), "users/pedro"), { roles: ["pyme"] }));
   });
