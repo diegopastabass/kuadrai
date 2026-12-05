@@ -209,13 +209,13 @@
     --color-text-accent: light-dark(#427b58, #8ec07c);
     --color-on-dark: #ffffff;
     --color-on-light: #111111;
-    --color-on-accent: light-dark(#fbf1c7, #282828);
+    --color-on-accent: light-dark(#f9f5d7, #1d2021);
     --color-on-success: light-dark(#fbf1c7, #282828);
-    --color-on-error: light-dark(#fbf1c7, #282828);
+    --color-on-error: light-dark(#f9f5d7, #1d2021);
     --color-on-warning: light-dark(#282828, #282828);
     --color-info: light-dark(#427b58, #8ec07c);
     --color-info-muted: light-dark(#427b5826, #8ec07c26);
-    --color-on-info: light-dark(#fbf1c7, #282828);
+    --color-on-info: light-dark(#f9f5d7, #1d2021);
     --color-text-info: light-dark(#427b58, #8ec07c);
     --color-text-success: light-dark(#79740e, #b8bb26);
     --color-text-warning: light-dark(#b57614, #fabd2f);

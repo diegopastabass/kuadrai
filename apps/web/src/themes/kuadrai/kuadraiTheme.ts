@@ -10,6 +10,8 @@ import { neutralTheme } from "@astryxdesign/theme-neutral/built";
 
 // brand/tokens.css
 const BG = ["#fbf1c7", "#282828"] as const; // --k-bg
+/** Texto sobre acento/info/error: light0_hard en claro (4,53:1 sobre aqua) y dark0_hard en oscuro (WCAG AA). */
+const ON_SOLID = ["#f9f5d7", "#1d2021"] as const;
 const FG = ["#3c3836", "#ebdbb2"] as const; // --k-fg
 const ACCENT = ["#427b58", "#8ec07c"] as const; // --k-accent (aqua)
 const OK = ["#79740e", "#b8bb26"] as const; // --k-ok (cuadrado ✓)
@@ -55,7 +57,7 @@ export const kuadraiTheme = defineTheme({
     // Acento único: aqua
     "--color-accent": t(ACCENT),
     "--color-accent-muted": alpha(ACCENT, "26"),
-    "--color-on-accent": t(BG),
+    "--color-on-accent": t(ON_SOLID),
     "--color-text-accent": t(ACCENT),
     "--color-icon-accent": t(ACCENT),
     "--focus-outline-color": t(ACCENT),
@@ -72,13 +74,13 @@ export const kuadraiTheme = defineTheme({
     "--color-text-warning": t(PENDING),
     "--color-error": t(RISK),
     "--color-error-muted": alpha(RISK, "26"),
-    "--color-on-error": t(BG),
+    "--color-on-error": t(ON_SOLID),
     "--color-on-error-muted": t(FG),
     "--color-text-error": t(RISK),
     // Sin azules: "info" usa el aqua de la marca
     "--color-info": t(ACCENT),
     "--color-info-muted": alpha(ACCENT, "26"),
-    "--color-on-info": t(BG),
+    "--color-on-info": t(ON_SOLID),
     "--color-on-info-muted": t(FG),
     "--color-text-info": t(ACCENT),
   },
