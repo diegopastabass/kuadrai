@@ -11,3 +11,7 @@ allowBuilds:
   re2: false
   "@astryxdesign/core": false
   "@astryxdesign/cli": false
+
+# GHSA-m9gg-hp2v-232j: @firebase/firestore trae @grpc/grpc-js 1.9.x (vulnerable < 1.13.6).
+overrides:
+  "@grpc/grpc-js@<1.13.6": "1.14.7"
