@@ -11,6 +11,8 @@ export const COLLECTIONS = {
   audit: "audit",
   /** Cabeza de la cadena de auditoría por usuario { hash, n }: detecta truncamiento (auditoría T-06). */
   auditHeads: "auditHeads",
+  /** Contadores de límite de frecuencia por usuario y acción, rateLimits/{uid}: solo Admin SDK. */
+  rateLimits: "rateLimits",
   // Contrapartes y SII
   counterparties: "counterparties",
   taxDocuments: "taxDocuments",
@@ -68,4 +70,4 @@ export const OWNER_READ_COLLECTIONS = [
 ] as const;
 
 /** Colecciones sin ninguna lectura desde el cliente (solo servidor). */
-export const SERVER_ONLY_COLLECTIONS = [COLLECTIONS.confirmations, COLLECTIONS.auditHeads] as const;
+export const SERVER_ONLY_COLLECTIONS = [COLLECTIONS.confirmations, COLLECTIONS.auditHeads, COLLECTIONS.rateLimits] as const;

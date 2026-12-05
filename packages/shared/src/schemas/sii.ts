@@ -59,7 +59,9 @@ export const TaxDocumentSchema = DocBaseSchema.extend({
   fechaEmision: FechaSchema,
   contraparteId: IdSchema.optional(),
   contraparteNombre: z.string().max(120),
-  // Si se agrega el RUT de emisor/receptor: rutSealed + rutIndex, NUNCA en claro.
+  /** RUT de la contraparte (p. ej. importado del RCV): sellado + blind index, NUNCA en claro. */
+  rutSealed: SealedBoxSchema.optional(),
+  rutIndex: BlindIndexSchema.optional(),
   neto: ClpSchema,
   iva: ClpSchema,
   exento: ClpSchema,
