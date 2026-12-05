@@ -5,7 +5,7 @@
 
 Proyecto para el track **Fintech y Dinero** de la hackathon:
 
-> *Pagarle a alguien empieza con "pásame tus datos" y cobrar termina en una planilla. Haz más fácil y seguro mover y entender la plata.*
+> _Pagarle a alguien empieza con "pásame tus datos" y cobrar termina en una planilla. Haz más fácil y seguro mover y entender la plata._
 
 ---
 
@@ -13,7 +13,7 @@ Proyecto para el track **Fintech y Dinero** de la hackathon:
 
 Para pequeños negocios y emprendedores en Chile:
 
-- **Cobrar** empieza con un *"pásame tus datos"* por WhatsApp, con errores de tipeo en el RUT y la cuenta, y sin referencia de qué se está pagando.
+- **Cobrar** empieza con un _"pásame tus datos"_ por WhatsApp, con errores de tipeo en el RUT y la cuenta, y sin referencia de qué se está pagando.
 - **Conciliar** termina en una planilla: cruzar a mano la cartola del banco con las facturas del SII, abonos parciales, pagos que cubren varias facturas y liquidaciones de Transbank o Mercado Pago descontadas las comisiones.
 - **Fraude**: comprobantes de transferencia falsos, pagos duplicados y proveedores que "cambian" su cuenta bancaria.
 - Los ERPs concilian **después**, al cierre de mes, y están pensados para el contador, no para el dueño del negocio.
@@ -36,32 +36,35 @@ Prefactura ──► Aprobación ──► Factura (DTE) ──► Cobro con hue
 ## Funcionalidades
 
 ### Núcleo (MVP de la hackathon)
-| # | Funcionalidad | Descripción |
-|---|---|---|
-| 1 | **Prefactura + link de cobro** | Se crea por chat o formulario. El cliente aprueba con un clic y copia los datos bancarios sin errores. Incluye una referencia única. |
-| 2 | **Ingesta de cartolas** | Se sube la cartola en CSV, Excel o PDF de cualquier banco y la IA normaliza el formato. |
-| 3 | **Motor de conciliación explicable** | Matching por RUT, monto, referencia y fecha. Soporta 1:N, N:1 y pagos parciales. Cada match tiene un nivel de confianza y una justificación. |
-| 4 | **Agente conversacional** | Responde consultas en lenguaje natural (*"¿cuánto me debe Constructora Sur?"*), resuelve casos ambiguos preguntando y guarda reglas aprendidas. |
-| 5 | **Verificador de comprobantes** | OCR de la captura del comprobante y cruce con la cartola real: *"⚠️ este pago no aparece en tu cuenta"*. |
+
+| #   | Funcionalidad                        | Descripción                                                                                                                                     |
+| --- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **Prefactura + link de cobro**       | Se crea por chat o formulario. El cliente aprueba con un clic y copia los datos bancarios sin errores. Incluye una referencia única.            |
+| 2   | **Ingesta de cartolas**              | Se sube la cartola en CSV, Excel o PDF de cualquier banco y la IA normaliza el formato.                                                         |
+| 3   | **Motor de conciliación explicable** | Matching por RUT, monto, referencia y fecha. Soporta 1:N, N:1 y pagos parciales. Cada match tiene un nivel de confianza y una justificación.    |
+| 4   | **Agente conversacional**            | Responde consultas en lenguaje natural (_"¿cuánto me debe Constructora Sur?"_), resuelve casos ambiguos preguntando y guarda reglas aprendidas. |
+| 5   | **Verificador de comprobantes**      | OCR de la captura del comprobante y cruce con la cartola real: _"⚠️ este pago no aparece en tu cuenta"_.                                        |
 
 ### Extensiones (si da el tiempo)
+
 - **Triple cruce en compras**: prefactura del proveedor ↔ factura recibida (SII) ↔ pago. Detecta sobrecobros, duplicados y cambios de cuenta.
 - **Liquidaciones de pasarelas** (Transbank, Mercado Pago, SumUp): bruto, comisión, IVA de la comisión y neto.
 - **Cobranza asistida**: recordatorios redactados por el agente, con aprobación humana.
 - **Flujo de caja proyectado** a 30 días, usando prefacturas aprobadas y facturas pendientes.
 
 ### Niveles de autonomía del agente
-| Confianza del match | Acción |
-|---|---|
-| ≥ 95 % | Concilia automáticamente |
-| 60 – 95 % | Pregunta al usuario y aprende la regla |
-| < 60 % | Queda para revisión manual |
+
+| Confianza del match | Acción                                 |
+| ------------------- | -------------------------------------- |
+| ≥ 95 %              | Concilia automáticamente               |
+| 60 – 95 %           | Pregunta al usuario y aprende la regla |
+| < 60 %              | Queda para revisión manual             |
 
 Toda acción hacia afuera (enviar mensajes, emitir facturas, marcar pagos) requiere **confirmación humana**.
 
 ## Demo (3 minutos)
 
-1. Por chat: *"Prefactura a Constructora Sur por $238.000"*. El agente la crea y la envía.
+1. Por chat: _"Prefactura a Constructora Sur por $238.000"_. El agente la crea y la envía.
 2. El cliente la aprueba desde el link y se emite la factura (simulada).
 3. Llega la transferencia y se concilia sola, con todos los estados en verde.
 4. Llega un pago ambiguo: el agente pregunta, el usuario responde y queda una regla aprendida.
@@ -70,12 +73,12 @@ Toda acción hacia afuera (enviar mensajes, emitir facturas, marcar pagos) requi
 
 ## Alcance del MVP: real vs. simulado
 
-| Real | Simulado |
-|---|---|
-| Prefactura, link de aprobación y link de cobro | Emisión de DTE en el SII |
-| Ingesta de cartola con IA | Registro de Compras y Ventas (datos de ejemplo) |
-| Motor de conciliación y agente con herramientas | Canal WhatsApp (chat web con look de WhatsApp) |
-| Verificador de comprobantes (OCR) | Llegada de transferencias (botón que inyecta movimientos) |
+| Real                                            | Simulado                                                  |
+| ----------------------------------------------- | --------------------------------------------------------- |
+| Prefactura, link de aprobación y link de cobro  | Emisión de DTE en el SII                                  |
+| Ingesta de cartola con IA                       | Registro de Compras y Ventas (datos de ejemplo)           |
+| Motor de conciliación y agente con herramientas | Canal WhatsApp (chat web con look de WhatsApp)            |
+| Verificador de comprobantes (OCR)               | Llegada de transferencias (botón que inyecta movimientos) |
 
 ## Arquitectura (tentativa)
 
@@ -137,9 +140,9 @@ _Por definir._
 
 4 personas · 24 horas · demo funcional.
 
-| Integrante | Rol |
-|---|---|
-| _por definir_ | |
-| _por definir_ | |
-| _por definir_ | |
-| _por definir_ | |
+| Integrante           | Rol             |
+| -------------------- | --------------- |
+| _Camilo Masfeld_     | Tech Lead       |
+| _Maximiliano Garcia_ | FullStack Dev   |
+| _Ricardo Contreras_  | Prompt Engineer |
+| _Diego Vilches_      | Product Owner   |
