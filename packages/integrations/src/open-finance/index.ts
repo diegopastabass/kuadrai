@@ -1,2 +1,10 @@
-// Adaptadores de open-finance (W2). Ver el port en @kuadrai/shared/ports.
-export {};
+// Finanzas abiertas (T-40e). Port en @kuadrai/shared (OpenFinanceProvider).
+export {
+  MockOpenFinanceAdapter,
+  crearOpenFinanceProvider,
+  fechaSantiago,
+  type ConsentimientoVerificado,
+  type OpcionesMockOpenFinance,
+  type VerificadorConsentimiento,
+} from "./mock-adapter";
+export { ConsentimientoInvalidoError } from "@kuadrai/shared";
