@@ -11,8 +11,9 @@ export const ChargeSchema = DocBaseSchema.extend({
   referencia: z.string().min(4).max(40),
   provider: z.enum(["payku", "mock"]),
   providerId: z.string().max(80).optional(),
-  url: z.url().optional(),
-  monto: ClpPositivoSchema,
+  /** Solo https (defensa contra javascript: en href). */
+  url: z.url({ protocol: /^https$/ }).optional(),
+  monto: ClpPositivoSchema.positive(),
   asunto: z.string().min(1).max(200),
   estado: EstadoCobroSchema,
   origen: z.object({
@@ -46,7 +47,9 @@ export const MandateSchema = DocBaseSchema.extend({
   firma: z.string().min(1),
   estado: z.enum(["vigente", "revocado", "expirado"]),
   textoLegible: z.string().max(500),
-});
+})
+  .refine((m) => m.maxPorOperacion <= m.maxTotal, { message: "maxPorOperacion no puede superar maxTotal" })
+  .refine((m) => m.usadoTotal <= m.maxTotal, { message: "usadoTotal no puede superar maxTotal" });
 export type Mandate = z.infer<typeof MandateSchema>;
 
 /** Pago preparado y verificado: la persona lo paga en el checkout de Payku (§6.0). */

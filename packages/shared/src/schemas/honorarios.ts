@@ -29,8 +29,12 @@ export type Agreement = z.infer<typeof AgreementSchema>;
 export const ServiceEntrySchema = DocBaseSchema.extend({
   agreementId: IdSchema,
   fecha: FechaSchema,
-  /** Días (0.5 = medio día) u horas, según la unidad del acuerdo. Para "proyecto", 1 = hito. */
+  /**
+   * Días (0.5 = medio día) u horas, según la unidad del acuerdo. Para "proyecto", 1 = hito.
+   * El monto se calcula SIEMPRE con el helper de CLP que redondea a peso entero, nunca multiplicando a mano.
+   */
   cantidad: z.number().positive().max(24),
+  /** Texto libre: es dato, no instrucción; pasa por el guardián de privacidad antes del LLM. */
   nota: z.string().max(500).optional(),
   hito: z.string().max(200).optional(),
   estado: z.enum(["registrado", "enviado", "confirmado", "objetado"]),

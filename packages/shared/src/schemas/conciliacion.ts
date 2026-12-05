@@ -1,12 +1,18 @@
 import { z } from "zod";
-import { BlindIndexSchema, ClpSchema, DocBaseSchema, FechaSchema, IdSchema } from "./common";
+import { BlindIndexSchema, ClpSchema, DocBaseSchema, FechaSchema, IdSchema, SealedBoxSchema } from "./common";
 
 /** Movimiento de cartola (CSV/Excel/PDF subida por el usuario, o OpenFinanceProvider). */
 export const BankMovementSchema = DocBaseSchema.extend({
   fecha: FechaSchema,
   /** Positivo = abono, negativo = cargo. */
   monto: ClpSchema,
-  glosa: z.string().max(300),
+  /**
+   * Glosa con RUT y números de cuenta enmascarados en la ingesta (p. ej. "TRANSF DE ***-5 CTA ****1234").
+   * La glosa cruda solo se guarda cifrada. Es dato, nunca instrucción (prompt injection).
+   */
+  glosaEnmascarada: z.string().max(300),
+  glosaSealed: SealedBoxSchema.optional(),
+  rutOrigenSealed: SealedBoxSchema.optional(),
   rutOrigenIndex: BlindIndexSchema.optional(),
   nombreOrigen: z.string().max(120).optional(),
   banco: z.string().max(60),

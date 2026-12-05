@@ -61,6 +61,19 @@ describe.each(OWNER_READ_COLLECTIONS.map((c) => [c]))("%s", (c) => {
   });
 });
 
+describe("subcolecciones y escrituras de infraestructura", () => {
+  it("una subcolección bajo una colección de dueño está cerrada", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "charges/d1/notas/n1"), { ownerUid: "ana" });
+    });
+    await assertFails(getDoc(doc(env.authenticatedContext("ana").firestore(), "charges/d1/notas/n1")));
+  });
+  it("nadie escribe pasos de una corrida ni crea perfiles ajenos", async () => {
+    await assertFails(setDoc(doc(env.authenticatedContext("ana").firestore(), "runs/r1/steps/2"), { n: 2 }));
+    await assertFails(setDoc(doc(env.authenticatedContext("pedro").firestore(), "users/pedro"), { roles: ["pyme"] }));
+  });
+});
+
 describe("solo servidor y deny-by-default", () => {
   it("confirmations está cerrada incluso para el dueño", async () => {
     for (const c of SERVER_ONLY_COLLECTIONS) await assertFails(getDoc(doc(env.authenticatedContext("ana").firestore(), `${c}/d1`)));

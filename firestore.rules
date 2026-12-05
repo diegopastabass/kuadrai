@@ -2,7 +2,7 @@ rules_version = '2';
 // Deny-by-default (docs/specs/mvp/design.md). El cliente solo LEE lo suyo;
 // toda escritura (dinero, mandatos, auditoría, todo) la hace el servidor con el
 // Admin SDK. Ninguna regla nueva sin su test en tests/rules.
-// La lista de colecciones de dueño debe calzar con OWNER_READ_COLLECTIONS de
+// La lista de colecciones del match genérico debe calzar con OWNER_READ_COLLECTIONS de
 // packages/shared (lo verifica packages/shared/src/schemas/rules-sync.test.ts).
 service cloud.firestore {
   match /databases/{db}/documents {
@@ -24,7 +24,6 @@ service cloud.firestore {
     }
 
     // Colecciones de dueño: lectura solo por ownerUid, escritura solo servidor.
-    // OWNER_COLLECTIONS: ['approvals', 'audit', 'counterparties', 'taxDocuments', 'obligations', 'agreements', 'services', 'receipts', 'charges', 'preparedPayments', 'mandates', 'bankMovements', 'reconciliations', 'reconciliationRules', 'ledgers', 'splits', 'aliases', 'savingsGoals', 'consents', 'negotiations']
     match /{coleccion}/{docId} {
       allow read: if coleccion in ['approvals', 'audit', 'counterparties', 'taxDocuments', 'obligations', 'agreements', 'services', 'receipts', 'charges', 'preparedPayments', 'mandates', 'bankMovements', 'reconciliations', 'reconciliationRules', 'ledgers', 'splits', 'aliases', 'savingsGoals', 'consents', 'negotiations']
         && isOwner(resource.data.ownerUid);

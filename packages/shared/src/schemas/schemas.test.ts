@@ -34,11 +34,26 @@ describe("contratos Zod", () => {
     });
     expect(r.success).toBe(false);
   });
-  it("alias acepta @handle o +569, no otra cosa", () => {
+  it("alias: @handle en claro; teléfono solo cifrado con índice", () => {
     const ok = { ...base, nombreVisible: "Camila", destinoUltimos4: "1234", verificado: true,
       destinoSealed: { v: 1, ct: "", iv: "", tag: "", wrappedDek: "", kmsKeyVersion: "1" } };
     expect(AliasSchema.safeParse({ ...ok, handle: "@camila" }).success).toBe(true);
-    expect(AliasSchema.safeParse({ ...ok, handle: "+56912345678" }).success).toBe(true);
+    expect(AliasSchema.safeParse({ ...ok, handle: "+56912345678" }).success).toBe(false);
     expect(AliasSchema.safeParse({ ...ok, handle: "camila" }).success).toBe(false);
+    expect(AliasSchema.safeParse(ok).success).toBe(false);
+    expect(AliasSchema.safeParse({ ...ok, telefonoSealed: ok.destinoSealed, telefonoIndex: "a".repeat(64) }).success).toBe(true);
+  });
+  it("cobro: monto > 0 y url solo https", () => {
+    const c = { ...base, referencia: "KUA-0001", provider: "payku", asunto: "x", estado: "enviado", origen: { tipo: "manual", id: "m" } };
+    expect(ChargeSchema.safeParse({ ...c, monto: 0 }).success).toBe(false);
+    expect(ChargeSchema.safeParse({ ...c, monto: 1000, url: "javascript:alert(1)" }).success).toBe(false);
+    expect(ChargeSchema.safeParse({ ...c, monto: 1000, url: "https://des.payku.cl/x" }).success).toBe(true);
+  });
+  it("mandato: maxPorOperacion no supera maxTotal", () => {
+    const r = MandateSchema.safeParse({
+      ...base, operaciones: ["aceptar_cobro"], contraparteIds: ["c1"], maxPorOperacion: 500000, maxTotal: 100000,
+      vigenteHasta: "2026-12-31", proposito: "x", firma: "jws", estado: "vigente", textoLegible: "x",
+    });
+    expect(r.success).toBe(false);
   });
 });

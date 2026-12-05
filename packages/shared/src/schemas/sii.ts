@@ -59,14 +59,17 @@ export const TaxDocumentSchema = DocBaseSchema.extend({
   fechaEmision: FechaSchema,
   contraparteId: IdSchema.optional(),
   contraparteNombre: z.string().max(120),
+  // Si se agrega el RUT de emisor/receptor: rutSealed + rutIndex, NUNCA en claro.
   neto: ClpSchema,
   iva: ClpSchema,
   exento: ClpSchema,
   total: ClpSchema,
   /** Moneda original (invoices internacionales); los montos CLP se calculan con tipoCambio. */
   moneda: z.string().length(3).default("CLP"),
-  montoMonedaOriginal: z.number().optional(),
-  tipoCambio: z.object({ valor: z.number().positive(), fecha: FechaSchema, fuente: z.string() }).optional(),
+  /** Monto en unidades menores de la moneda original (centavos), entero. */
+  montoMonedaOriginalMinor: z.number().int().safe().optional(),
+  /** Tipo de cambio como decimal en texto ("948.37") para no perder precisión; la conversión a CLP redondea en un solo helper. */
+  tipoCambio: z.object({ valor: z.string().regex(/^\d+(\.\d{1,6})?$/), fecha: FechaSchema, fuente: z.string().max(200) }).optional(),
   estadoPago: z.enum(["pendiente", "pagado_parcial", "pagado", "anulado"]),
   origen: z.enum(["mock", "rcv_archivo", "ocr", "manual"]),
 });

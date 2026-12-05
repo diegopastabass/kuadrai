@@ -10,6 +10,7 @@ export const AuditEventSchema = DocBaseSchema.extend({
   accion: z.string().min(1).max(80),
   recurso: z.object({ coleccion: z.string().max(40), id: IdSchema }),
   resultado: z.enum(["ok", "rechazado", "error", "bloqueado"]),
+  /** Sin datos personales: usar ids y códigos, nunca nombres, RUT ni montos con contraparte. */
   motivo: z.string().max(300).optional(),
   mandateId: IdSchema.optional(),
   traceId: z.string().max(64).optional(),

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ClpPositivoSchema, ClpSchema, DocBaseSchema, FechaSchema, IdSchema, InstanteSchema, SealedBoxSchema } from "./common";
+import { BlindIndexSchema, ClpPositivoSchema, ClpSchema, DocBaseSchema, FechaSchema, IdSchema, InstanteSchema, SealedBoxSchema } from "./common";
 
 // ---------- Fiado (§6.6) ----------
 export const LedgerEntrySchema = z.object({
@@ -29,7 +29,8 @@ export const SplitSchema = DocBaseSchema.extend({
     .array(
       z.object({
         nombre: z.string().min(1).max(80),
-        aliasHandle: z.string().max(40).optional(),
+        /** Referencia al doc de alias (nunca el handle: puede ser un teléfono). */
+        aliasId: IdSchema.optional(),
         monto: ClpPositivoSchema,
         chargeId: IdSchema.optional(),
         estado: z.enum(["pendiente", "pagado"]),
@@ -41,8 +42,11 @@ export type Split = z.infer<typeof SplitSchema>;
 
 // ---------- Alias kuadrAI ----------
 export const AliasSchema = DocBaseSchema.extend({
-  /** "@camila" o teléfono normalizado "+569XXXXXXXX". */
-  handle: z.string().regex(/^(@[a-z0-9_.]{3,30}|\+569\d{8})$/),
+  /** Alias público "@camila" (en claro: no es dato de contacto). */
+  handle: z.string().regex(/^@[a-z0-9_.]{3,30}$/).optional(),
+  /** Alias por teléfono: dato de contacto → cifrado + blind index para resolverlo (AGENTS.md). */
+  telefonoSealed: SealedBoxSchema.optional(),
+  telefonoIndex: BlindIndexSchema.optional(),
   nombreVisible: z.string().min(1).max(80),
   /** Destino de pago cifrado: quien paga nunca lo ve. */
   destinoSealed: SealedBoxSchema,
@@ -53,6 +57,8 @@ export const AliasSchema = DocBaseSchema.extend({
   cambioPendiente: z
     .object({ solicitadoEn: InstanteSchema, canalSolicitud: z.string().max(40), reconfirmadoEn: InstanteSchema.optional() })
     .optional(),
+}).refine((a) => a.handle !== undefined || (a.telefonoSealed !== undefined && a.telefonoIndex !== undefined), {
+  message: "El alias necesita @handle o teléfono cifrado con su índice",
 });
 export type Alias = z.infer<typeof AliasSchema>;
 
