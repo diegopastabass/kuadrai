@@ -120,6 +120,11 @@ kuadrai maneja datos financieros de personas reales, así que el diseño parte d
 📄 Investigación completa (Ley 21.719, Ley Fintec 21.521, SII, secreto bancario, delitos informáticos): [`docs/marco-legal-chile.md`](docs/marco-legal-chile.md)
 🤖 Skill para Claude Code con las reglas operativas: [`.claude/skills/cumplimiento-cl/SKILL.md`](.claude/skills/cumplimiento-cl/SKILL.md)
 
+## Marca
+
+Logo, paleta Gruvbox · Aqua y tokens CSS en [`brand/`](brand/) (guía en [`brand/README.md`](brand/README.md)).
+🤖 Skill para Claude Code: [`.claude/skills/marca-kuadrai/SKILL.md`](.claude/skills/marca-kuadrai/SKILL.md)
+
 ## Estructura del repo
 
 _Por definir._

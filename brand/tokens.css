@@ -1,0 +1,23 @@
+/* kuadrAI · tokens de marca — Gruvbox · Aqua (oficial) */
+:root {
+  --k-bg: #fbf1c7;        /* gruvbox light0 */
+  --k-fg: #3c3836;        /* gruvbox dark1 */
+  --k-accent: #427b58;    /* gruvbox aqua (faded) */
+
+  /* estados: acompañar siempre con ícono o etiqueta */
+  --k-ok: #79740e;        /* green faded — cuadrado ✓ */
+  --k-pending: #b57614;   /* yellow faded — pendiente */
+  --k-risk: #9d0006;      /* red faded — en riesgo */
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --k-bg: #282828;      /* gruvbox dark0 */
+    --k-fg: #ebdbb2;      /* gruvbox light1 */
+    --k-accent: #8ec07c;  /* gruvbox aqua (bright) */
+
+    --k-ok: #b8bb26;
+    --k-pending: #fabd2f;
+    --k-risk: #fb4934;
+  }
+}
