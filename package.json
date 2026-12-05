@@ -14,7 +14,8 @@
     "test": "vitest run",
     "test:rules": "firebase emulators:exec --only firestore,storage --project demo-kuadrai \"vitest run --config tests/rules/vitest.config.ts\"",
     "emulators": "firebase emulators:start --project demo-kuadrai",
-    "verify": "bash harness/scripts/verify.sh"
+    "verify": "bash harness/scripts/verify.sh",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "6.0.0",

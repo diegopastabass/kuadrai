@@ -1,0 +1,7 @@
+# Configuración de gitleaks: reglas por defecto + allowlist mínima.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Archivos sin secretos reales"
+paths = ['''pnpm-lock\.yaml''']

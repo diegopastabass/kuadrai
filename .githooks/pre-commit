@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Pre-commit de kuadrAI: gitleaks sobre lo que está en stage.
+# Nunca desactivar con --no-verify (AGENTS.md).
+set -euo pipefail
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --pre-commit --staged --redact --exit-code 1 .
+else
+  echo "⚠ gitleaks no está instalado: el pre-commit no revisó secretos (el CI sí lo hará)." >&2
+  echo "  Instálalo: winget install Gitleaks.Gitleaks  |  brew install gitleaks" >&2
+fi
