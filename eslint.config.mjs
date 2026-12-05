@@ -9,7 +9,16 @@ export default tseslint.config(
     // importa Next ni Firebase, solo sus ports.
     files: ["packages/agents/**/*.ts", "packages/shared/**/*.ts"],
     rules: {
-      "no-restricted-imports": ["error", { patterns: ["next", "next/*", "firebase", "firebase/*", "firebase-admin", "firebase-admin/*", "@google-cloud/*"] }],
+      "no-restricted-imports": ["error", { patterns: ["next", "next/*", "firebase", "firebase/*", "firebase-admin", "firebase-admin/*", "@google-cloud/*", "@kuadrai/crypto/testing"] }],
+    },
+  },
+  {
+    // La KEK de prueba (LocalKeyWrapper) nunca llega a código desplegable (auditoría T-06).
+    // Ojo: en flat config un bloque posterior reemplaza la regla completa para los mismos archivos;
+    // packages/agents y shared la tienen en su propia lista de arriba.
+    files: ["functions/src/**/*.ts"],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [{ group: ["@kuadrai/crypto/testing"], message: "Solo tests, seed y emuladores." }] }],
     },
   },
 );
