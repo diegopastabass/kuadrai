@@ -29,6 +29,13 @@
 | 2026-12-05 22:50 | Diseño | 62a9bb1 | Prototipo de baja fidelidad (13 pantallas: Hoy, Modo cuadre, chat, honorarios, ejes del track) en `docs/prototipo/` | Revisado en navegador, sin errores de consola |
 | 2026-12-05 21:20 | W2 (contrato) | (este) | Ports PaymentProvider/SiiConnector/OpenFinanceProvider, tablas retención/feriados/plazos, @kuadrai/integrations, sealer/auditoría/Firestore Admin en web, navegación, fichas W2 | `pnpm verify` verde |
 | 2026-12-05 23:33 | Specs | (este) | SRS completo en `docs/specs/requerimientos.md`: 70 historias, 140 RF, RNF, SOLID, datos, interfaces, legal, trazabilidad de los 21 sub-ítems y 20 diagramas Mermaid | Diagramas validados con Mermaid 11, referencias HU↔RF verificadas |
+| 2026-12-05 23:50 | W3 (contrato) | 1b37a9c | Tool registry con efectos read/write/external, allowlist por agente, nombres que mueven plata prohibidos, `verificarMandato` determinista | tests de agents |
+| 2026-12-05 23:50 | CI | 1240260, 62290e5 | Override `@grpc/grpc-js` 1.14.7 (GHSA-m9gg-hp2v-232j); actions fijadas por SHA y gitleaks con checksum | CI run 36 verde |
+| 2026-12-06 | T-40e | ae71f0a | Consentimiento open finance (mock SFA): verificador lee Firestore, revocar corta acceso, `un_uso` expira tras la primera lectura; índices de `consents` | auditor 7 hallazgos → corregidos, 26 tests |
+| 2026-12-06 | Contratos | ca5b26b | `rutSealed`/`rutIndex` en TaxDocument; colección `rateLimits` (solo servidor) | `pnpm verify` verde |
+| 2026-12-06 | T-16/17 | bb77393 | Acuerdos y registro de servicio; Zod strict, ids sin "/", texto sin control/bidi, BTE falla cerrado, rechazos auditados | auditor OK + observaciones, 50 tests |
+| 2026-12-06 | T-08/09 | 9b89a48 | SII mock, importación RCV (defensa CSV con control/invisibles), `/documentos`, rate limit | auditor OK + observaciones, 52 tests |
+| 2026-12-06 | T-10a/b | 28e4ace | Payku PayIn + webhook firmado por cobro, mock solo en emulador, cooldown + "Actualizar estado", reembolsos, rate limit | payments-risk y auditor BLOQUEA → OK, 114 tests |
 
 ## Estado de la Fase 0
 
@@ -71,7 +78,7 @@ Archivos compartidos (`packages/shared`, `firestore.rules`, `AGENTS.md`, `packag
 - **Aceptación**: build OK, sin colores en duro fuera de tokens, capturas claro/oscuro en `docs/evidence/`.
 
 
-## Oleada W2 (en curso, sobre emuladores)
+## Oleada W2 (integrada ✔ sobre emuladores; falta recorrido E2E en navegador con el seed)
 
 **Contratos del líder**: ports `PaymentProvider`, `SiiConnector`, `OpenFinanceProvider` (`packages/shared/src/ports`); tablas `retencion`, `feriados`, `plazos` (`packages/shared/src/config`); paquete `@kuadrai/integrations` (una carpeta por adaptador); en web: `firestoreAdmin()`, `obtenerSealer()` / `pepperBlindIndex()` / `pepperTokens()` (`lib/crypto/sealer.ts`), `registrarEnTransaccion` / `registrarAuditoria` (`lib/audit/registrar.ts`), navegación de `(app)`.
 
@@ -108,10 +115,17 @@ Archivos compartidos (`packages/shared`, `firestore.rules`, `AGENTS.md`, `packag
 | SFA: vigencia **julio 2027**; el nombre "ATENA" no se pudo verificar → en UI/pitch decir "sandbox de la CMF" | Investigación W0 sobre NCG 569 | `docs/open-finance.md` |
 | Firebase en **Blaze con la prueba gratuita de GCP**; ante cualquier pago, alternativa más barata | Decisión del líder; Spark no soporta App Hosting/Functions/KMS | ADR-0007 |
 | Webhook de Payku sin firma documentada → siempre reconsultar estado | Spec OpenAPI | `docs/payku.md` |
+| `urlnotify` firmado por cobro (`?c&t`, HMAC con subclave de `KUADRAI_PEPPER_TOKENS`) para verificar origen | Auditoría T-10 (H1) | `lib/data/cobros/politica.ts` |
+| Pagos demo (mock) solo en modo emulador; sin token en plataforma → error de configuración | payments-risk T-10 | `lib/data/cobros/politica.ts` |
+| `contraparteNombre` del RCV queda en claro por ahora; el Guardián de privacidad debe seudonimizarlo antes de cualquier LLM | Auditoría T-08/09 (M2) | `schemas/sii.ts` |
 
 ## Riesgos abiertos
 
-- `server-only` aún no protege `@kuadrai/crypto` (hallazgo 6 de T-06, pendiente).
+- `server-only` aún no protege `@kuadrai/crypto` ni `@kuadrai/integrations` (hallazgo 6 de T-06 y punto 7 de T-10): requiere la dependencia y un mock en Vitest.
+- W2 sin recorrido E2E en navegador: crear cobro → simular pago, honorarios, consentimiento, sincronizar SII y subir RCV contra emuladores con el seed.
+- `t` del webhook viaja en query (queda en logs de acceso); sin expiración. Restringir acceso a logs.
+- `un_uso` de finanzas abiertas se consume en el render de la página; evaluar Server Action explícita.
+- Seed sin consentimiento open_finance, cobros ni acuerdos de T-16 completos.
 - Seed: RUT en rangos 33M/99M sin garantía formal de ser ficticios; la diferencia del caso Rodrigo se modela como IVA retenido (validar con carril B).
 - Colecciones sin seed: mandates, preparedPayments, negotiations, splits, runs, approvals, audit.
 
