@@ -16,6 +16,7 @@
     "@fontsource/bricolage-grotesque": "5.3.0",
     "@fontsource/jetbrains-mono": "5.3.0",
     "@kuadrai/crypto": "workspace:*",
+    "@kuadrai/integrations": "workspace:*",
     "@kuadrai/shared": "workspace:*",
     "@stylexjs/stylex": "0.19.2",
     "firebase": "13.4.0",

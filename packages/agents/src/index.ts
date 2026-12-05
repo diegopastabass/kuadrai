@@ -3,3 +3,6 @@
  * Next.js ni Firebase; solo habla con el mundo a través de sus ports.
  */
 export * from "./ports/llm";
+export * from "./ports/plataforma";
+export * from "./tools/registry";
+export * from "./mandatos/verificar";
