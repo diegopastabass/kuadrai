@@ -7,6 +7,7 @@ import {
   type RulesTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import { doc, getDoc, setDoc } from "firebase/firestore";
+import { OWNER_READ_COLLECTIONS, SERVER_ONLY_COLLECTIONS } from "../../packages/shared/src/schemas/collections";
 
 let env: RulesTestEnvironment;
 
@@ -20,36 +21,51 @@ afterAll(() => env.cleanup());
 beforeEach(async () => {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (ctx) => {
-    await setDoc(doc(ctx.firestore(), "runs/r1"), { ownerUid: "ana" });
-    await setDoc(doc(ctx.firestore(), "runs/r1/steps/1"), { n: 1 });
-    await setDoc(doc(ctx.firestore(), "audit/a1"), { x: 1 });
+    const db = ctx.firestore();
+    await setDoc(doc(db, "users/ana"), { roles: ["freelancer"] });
+    await setDoc(doc(db, "runs/r1"), { ownerUid: "ana" });
+    await setDoc(doc(db, "runs/r1/steps/1"), { n: 1 });
+    for (const c of OWNER_READ_COLLECTIONS) await setDoc(doc(db, `${c}/d1`), { ownerUid: "ana" });
+    for (const c of SERVER_ONLY_COLLECTIONS) await setDoc(doc(db, `${c}/d1`), { ownerUid: "ana" });
   });
 });
 
-describe("runs", () => {
-  it("el dueño puede leer su corrida y sus pasos", async () => {
-    const db = env.authenticatedContext("ana").firestore();
-    await assertSucceeds(getDoc(doc(db, "runs/r1")));
-    await assertSucceeds(getDoc(doc(db, "runs/r1/steps/1")));
-  });
-  it("otro usuario no puede leerla", async () => {
-    const db = env.authenticatedContext("pedro").firestore();
-    await assertFails(getDoc(doc(db, "runs/r1")));
-    await assertFails(getDoc(doc(db, "runs/r1/steps/1")));
-  });
-  it("nadie escribe desde el cliente", async () => {
-    const db = env.authenticatedContext("ana").firestore();
-    await assertFails(setDoc(doc(db, "runs/r1"), { ownerUid: "ana", hack: true }));
+describe("users", () => {
+  it("cada usuario lee solo su perfil y no lo escribe", async () => {
+    await assertSucceeds(getDoc(doc(env.authenticatedContext("ana").firestore(), "users/ana")));
+    await assertFails(getDoc(doc(env.authenticatedContext("pedro").firestore(), "users/ana")));
+    await assertFails(setDoc(doc(env.authenticatedContext("ana").firestore(), "users/ana"), { roles: ["contador"] }));
   });
 });
 
-describe("deny-by-default", () => {
-  it("anónimo no lee nada", async () => {
-    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), "runs/r1")));
+describe("runs/steps", () => {
+  it("el dueño lee los pasos; otro no", async () => {
+    await assertSucceeds(getDoc(doc(env.authenticatedContext("ana").firestore(), "runs/r1/steps/1")));
+    await assertFails(getDoc(doc(env.authenticatedContext("pedro").firestore(), "runs/r1/steps/1")));
+  });
+});
+
+describe.each(OWNER_READ_COLLECTIONS.map((c) => [c]))("%s", (c) => {
+  it("el dueño lee", async () => {
+    await assertSucceeds(getDoc(doc(env.authenticatedContext("ana").firestore(), `${c}/d1`)));
+  });
+  it("otro usuario no lee", async () => {
+    await assertFails(getDoc(doc(env.authenticatedContext("pedro").firestore(), `${c}/d1`)));
+  });
+  it("anónimo no lee", async () => {
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), `${c}/d1`)));
+  });
+  it("nadie escribe desde el cliente (ni el dueño)", async () => {
+    await assertFails(setDoc(doc(env.authenticatedContext("ana").firestore(), `${c}/d1`), { ownerUid: "ana", x: 1 }));
+    await assertFails(setDoc(doc(env.authenticatedContext("ana").firestore(), `${c}/nuevo`), { ownerUid: "ana" }));
+  });
+});
+
+describe("solo servidor y deny-by-default", () => {
+  it("confirmations está cerrada incluso para el dueño", async () => {
+    for (const c of SERVER_ONLY_COLLECTIONS) await assertFails(getDoc(doc(env.authenticatedContext("ana").firestore(), `${c}/d1`)));
   });
   it("colecciones no declaradas están cerradas", async () => {
-    const db = env.authenticatedContext("ana").firestore();
-    await assertFails(getDoc(doc(db, "audit/a1")));
-    await assertFails(setDoc(doc(db, "mandates/m1"), { maxClp: 1 }));
+    await assertFails(getDoc(doc(env.authenticatedContext("ana").firestore(), "secretos/d1")));
   });
 });
