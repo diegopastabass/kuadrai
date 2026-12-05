@@ -1,0 +1,17 @@
+# Firebase App Hosting (Cloud Run). Los rollouts automáticos deben quedar
+# DESACTIVADOS en el backend: cada deploy es manual y con aprobación (AGENTS.md).
+runConfig:
+  minInstances: 0
+  maxInstances: 2
+  concurrency: 80
+  cpu: 1
+  memoryMiB: 512
+
+env:
+  - variable: NEXT_TELEMETRY_DISABLED
+    value: "1"
+  # Los secretos se referencian desde Secret Manager, nunca en texto plano y
+  # nunca con prefijo NEXT_PUBLIC_. Ejemplo (se activa en la fase de Payku):
+  # - variable: PAYKU_PRIVATE_TOKEN
+  #   secret: payku-private-token
+  #   availability: [RUNTIME]

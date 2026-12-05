@@ -1,0 +1,10 @@
+{
+  "name": "@kuadrai/functions",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "engines": { "node": ">=22" },
+  "scripts": { "typecheck": "tsc -p tsconfig.json --noEmit", "build": "tsc -p tsconfig.json", "lint": "eslint src" },
+  "dependencies": { "@kuadrai/agents": "workspace:*", "@kuadrai/shared": "workspace:*" }
+}

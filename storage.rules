@@ -1,0 +1,8 @@
+rules_version = '2';
+// Deny-by-default. Las subidas (cartolas, comprobantes) se habilitan por ruta
+// con límites de tamaño y tipo en la fase correspondiente, siempre con test.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} { allow read, write: if false; }
+  }
+}

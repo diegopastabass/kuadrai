@@ -1,0 +1,11 @@
+packages:
+  - apps/*
+  - packages/*
+  - functions
+allowBuilds:
+  sharp: false
+  unrs-resolver: false
+  esbuild: true
+  protobufjs: true
+  "@firebase/util": true
+  re2: false

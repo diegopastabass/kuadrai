@@ -27,3 +27,18 @@ pnpm-debug.log*
 
 # Claude Code (local)
 .claude/settings.local.json
+
+# TypeScript / Next
+*.tsbuildinfo
+next-env.d.ts
+
+# Firebase
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+functions/lib/
+
+# Playwright
+playwright-report/
+test-results/

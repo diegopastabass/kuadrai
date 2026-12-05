@@ -1,0 +1,21 @@
+rules_version = '2';
+// Deny-by-default (docs/specs/mvp/design.md). El cliente solo LEE lo suyo;
+// toda escritura de dinero, mandatos y auditoría la hace el servidor (Admin SDK).
+// Ninguna regla nueva sin su test en tests/rules.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+
+    match /runs/{runId} {
+      allow read: if isOwner(resource.data.ownerUid);
+      allow write: if false;
+      match /steps/{stepId} {
+        allow read: if isOwner(get(/databases/$(db)/documents/runs/$(runId)).data.ownerUid);
+        allow write: if false;
+      }
+    }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}
