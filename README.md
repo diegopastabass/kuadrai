@@ -103,6 +103,19 @@ Conciliacion { id, movimiento_id, prefactura_id, monto_aplicado, confianza, just
 Regla        { id, patron, cliente_id, creada_por, veces_aplicada }
 ```
 
+## Cumplimiento legal y seguridad
+
+kuadrai maneja datos financieros de personas reales, así que el diseño parte de la normativa chilena:
+
+- **No tocamos la plata:** mostramos datos de pago y conciliamos. No iniciamos pagos ni custodiamos fondos.
+- **Nunca credenciales:** no pedimos claves del banco ni la Clave Tributaria del SII. En el MVP el usuario sube su cartola y los datos del SII son simulados.
+- **Minimización hacia el LLM:** RUT, nombres y cuentas se seudonimizan antes de enviarse al modelo.
+- **Humano en el circuito:** el agente propone y el usuario confirma toda acción con efectos.
+- **Datos de prueba 100 % sintéticos.**
+
+📄 Investigación completa (Ley 21.719, Ley Fintec 21.521, SII, secreto bancario, delitos informáticos): [`docs/marco-legal-chile.md`](docs/marco-legal-chile.md)
+🤖 Skill para Claude Code con las reglas operativas: [`.claude/skills/cumplimiento-cl/SKILL.md`](.claude/skills/cumplimiento-cl/SKILL.md)
+
 ## Estructura del repo
 
 _Por definir._
