@@ -2,7 +2,7 @@
 # DESACTIVADOS en el backend: cada deploy es manual y con aprobación (AGENTS.md).
 runConfig:
   minInstances: 0
-  maxInstances: 2
+  maxInstances: 1  # ADR-0007: costo mínimo
   concurrency: 80
   cpu: 1
   memoryMiB: 512

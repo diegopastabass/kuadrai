@@ -37,6 +37,8 @@
 
 Next.js 16.5 (App Router, TS strict) en Firebase App Hosting (Node 22) · Firebase Auth (session cookies) · Firestore + Rules · Storage · Functions 2nd gen · Genkit detrás de `LlmPort` · Secret Manager · KMS · App Check · Zod · Vitest · Playwright · Emulator Suite · UI con Astryx + tokens de `brand/` (ADR-0006).
 
+**Costo mínimo (ADR-0007)**: Firebase en Blaze con la prueba gratuita de GCP. Antes de activar cualquier servicio que cueste, busca la alternativa más barata y agrégala a la tabla del ADR. Desarrollo y CI siempre con emuladores y `fake-llm`.
+
 | Comando | Qué hace |
 |---|---|
 | `pnpm install` | Instala (configura el hook de gitleaks) |

@@ -21,7 +21,7 @@
 - [x] W0: investigación de Payku, SII/BHE y SFA (docs en `docs/`)
 - [x] T-00 monorepo · T-01 CI · T-02 contrato de agentes
 - [x] T-03 subagentes, skills propias y `.claude/settings.json`
-- [ ] **Bloqueado (necesita al líder)**: proyecto Firebase en plan Blaze + backend de App Hosting con rollouts automáticos desactivados → deploy del hello world (criterio de salida de F0)
+- [ ] **Bloqueado (necesita al líder)**: cuenta GCP con prueba gratuita + proyecto Firebase en Blaze (ADR-0007) + backend de App Hosting con rollouts automáticos desactivados → deploy del hello world (criterio de salida de F0)
 - [x] Java 21 en local (tests de reglas 5/5)
 
 ## Decisiones y desvíos
@@ -33,6 +33,7 @@
 | `verify` omite tests de reglas si no hay Java en local; en CI son obligatorios | No bloquear al equipo; CI garantiza | `harness/scripts/verify.sh` |
 | Línea 17 del prompt ("pagos desde la wallet de Payku") contradice §6.0 y `cumplimiento-cl` → **manda §6.0**: solo PayIn, sin payouts | Regla legal 1 (no tocar la plata) | `AGENTS.md`, `docs/payku.md` |
 | SFA: vigencia **julio 2027**; el nombre "ATENA" no se pudo verificar → en UI/pitch decir "sandbox de la CMF" | Investigación W0 sobre NCG 569 | `docs/open-finance.md` |
+| Firebase en **Blaze con la prueba gratuita de GCP**; ante cualquier pago, alternativa más barata | Decisión del líder; Spark no soporta App Hosting/Functions/KMS | ADR-0007 |
 | Webhook de Payku sin firma documentada → siempre reconsultar estado | Spec OpenAPI | `docs/payku.md` |
 
 ## Riesgos abiertos
