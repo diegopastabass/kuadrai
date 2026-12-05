@@ -20,6 +20,7 @@
   "devDependencies": {
     "@firebase/rules-unit-testing": "6.0.0",
     "@types/node": "^22.20.7",
+    "@vitest/coverage-v8": "5.1.2",
     "eslint": "^10.16.0",
     "firebase": "13.4.0",
     "firebase-tools": "15.38.1",
