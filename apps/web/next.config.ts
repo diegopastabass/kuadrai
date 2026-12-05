@@ -14,7 +14,9 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
-  transpilePackages: ["@kuadrai/shared"],
+  // App Hosting inyecta la config web (pública) en el build; se expone al cliente para Firebase Auth.
+  env: { FIREBASE_WEBAPP_CONFIG: process.env.FIREBASE_WEBAPP_CONFIG ?? "" },
+  transpilePackages: ["@kuadrai/shared", "@kuadrai/crypto"],
   turbopack: {
     rules: {
       "*.css": {
