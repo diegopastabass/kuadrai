@@ -26,6 +26,7 @@
 | 2026-12-05 20:30 | T-07 | f15cedb | Página `/estilo` + `components/brand`; contraste AA del botón primario (4,53:1) | `docs/evidence/T-07-estilo-*.jpg` |
 | 2026-12-05 20:30 | T-05 | a3c78ae | Login, session cookie `__session`, `/api/session`, proxy y `/dashboard` | auditor OK, 46 tests |
 | 2026-12-05 20:50 | T-05 | 1f5c994 | Hallazgos M1/M2/B1/B2 del auditor; E2E manual de login/logout con seed en emuladores | 66 tests web, login OK |
+| 2026-12-05 22:50 | Diseño | (este) | Prototipo de baja fidelidad (13 pantallas: Hoy, Modo cuadre, chat, honorarios, ejes del track) en `docs/prototipo/` | Revisado en navegador, sin errores de consola |
 
 ## Estado de la Fase 0
 
