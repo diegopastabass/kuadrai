@@ -1,0 +1,639 @@
+/**
+ * Generador PURO y determinista del seed sintético de kuadrAI (T-04).
+ * Perfiles de docs/problematica.md (personas compuestas, no reales): Camila
+ * (vende por Instagram), Rodrigo (SpA de mantención), Paula (contadora que
+ * boletea) y Diego (freelancer que trabaja para la SpA de Rodrigo).
+ *
+ * - Sin Math.random ni Date.now: todo sale del PRNG con semilla fija y de `ahora`.
+ * - Toda PII (RUT, teléfonos, correos de contacto, glosas originales, destinos
+ *   de pago) se sella con `sealer.seal(texto, aadPara(uid, "coleccion/id"))`.
+ * - Cada documento pasa por su esquema Zod (`parse`) antes de devolverse.
+ * - Montos siempre enteros CLP.
+ */
+import { aadPara, blindIndex, blindIndexRut, hmacHex, type FieldSealer } from "@kuadrai/crypto";
+import {
+  AgreementSchema,
+  AliasSchema,
+  BankMovementSchema,
+  ChargeSchema,
+  COLLECTIONS,
+  ConfirmationSchema,
+  ConsentSchema,
+  CounterpartySchema,
+  LedgerSchema,
+  ObligationSchema,
+  ReceiptSchema,
+  ReconciliationRuleSchema,
+  ReconciliationSchema,
+  SavingsGoalSchema,
+  ServiceEntrySchema,
+  TaxDocumentSchema,
+  UserProfileSchema,
+  type CollectionName,
+  type Rol,
+  type SealedBox,
+} from "@kuadrai/shared";
+import { DOMINIO_DEMO, PEPPER_BLIND_INDEX_DEMO, PEPPER_TOKENS_DEMO } from "./credenciales-demo";
+import { mulberry32, SEMILLA_SEED, type Prng } from "./prng";
+import { crearGeneradorRut, type RutSintetico } from "./rut-sintetico";
+import type { Seed, SeedDoc, SeedUsuario } from "./tipos";
+import {
+  calcularRetencion,
+  DIA_MS,
+  desgloseDesdeTotal,
+  esDiaHabil,
+  fechaSantiago,
+  ivaDe,
+  montoServicio,
+  tasaRetencionBp,
+} from "./util";
+
+export interface OpcionesSeed {
+  sealer: FieldSealer;
+  /** Instante de referencia (ms). Todas las fechas del seed son relativas a él. */
+  ahora: number;
+}
+
+export const UIDS = {
+  camila: "seed-camila",
+  rodrigo: "seed-rodrigo",
+  paula: "seed-paula",
+  diego: "seed-diego",
+} as const;
+
+/** Blind index de RUT con el pepper de demo (prefijo `rut:v1:` lo pone `blindIndexRut`). */
+export function indiceRut(rut: string): string {
+  return blindIndexRut(rut, PEPPER_BLIND_INDEX_DEMO);
+}
+
+/** Teléfono normalizado a solo dígitos ("+56 9 0000 1234" → "56900001234"). */
+export function normalizarTelefono(telefono: string): string {
+  return telefono.replace(/\D/g, "");
+}
+
+/** Blind index de teléfono: `blindIndex("tel:v1:" + normalizado, pepper)`. */
+export function indiceTelefono(telefono: string): string {
+  return blindIndex(`tel:v1:${normalizarTelefono(telefono)}`, PEPPER_BLIND_INDEX_DEMO);
+}
+
+interface Esquema<T> {
+  parse(data: unknown): T;
+}
+
+type DocConDueno = { id: string; ownerUid: string };
+
+class Acumulador {
+  readonly docs: SeedDoc[] = [];
+  private readonly rutas = new Set<string>();
+
+  agregar<T extends DocConDueno>(coleccion: CollectionName, esquema: Esquema<T>, data: NoInfer<T>): T {
+    const valido = esquema.parse(data);
+    this.registrar(coleccion, valido.id, valido.ownerUid, valido as unknown as Record<string, unknown>);
+    return valido;
+  }
+
+  registrar(coleccion: CollectionName, id: string, ownerUid: string, data: Record<string, unknown>): void {
+    const ruta = `${coleccion}/${id}`;
+    if (this.rutas.has(ruta)) throw new Error(`Documento duplicado en el seed: ${ruta}`);
+    this.rutas.add(ruta);
+    this.docs.push({ coleccion, id, ownerUid, data });
+  }
+}
+
+export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
+  const { sealer, ahora } = opts;
+  if (!Number.isSafeInteger(ahora) || ahora < 100 * DIA_MS) throw new RangeError("`ahora` debe ser un instante en ms");
+
+  const prng: Prng = mulberry32(SEMILLA_SEED);
+  const ruts = crearGeneradorRut(prng);
+  const acc = new Acumulador();
+
+  /** Fecha relativa a hoy (America/Santiago). */
+  const f = (dias: number): string => fechaSantiago(ahora + dias * DIA_MS);
+  /** Instante relativo a ahora. */
+  const t = (dias: number): number => ahora + Math.round(dias * DIA_MS);
+  const base = (id: string, ownerUid: string, dias: number, actualizadoDias = dias) => ({
+    id,
+    ownerUid,
+    creadoEn: t(dias),
+    actualizadoEn: t(Math.max(dias, actualizadoDias)),
+  });
+  const sellar = (uid: string, coleccion: CollectionName, id: string, texto: string): Promise<SealedBox> =>
+    sealer.seal(texto, aadPara(uid, `${coleccion}/${id}`));
+  const referencia = (prefijo: string): string => `KDR-${prefijo}-${prng.cadena(5)}`;
+  const folio = (min: number, max: number): string => String(prng.entero(min, max));
+  const telefono = (): string => `+5690000${prng.cadena(4, "0123456789")}`;
+  const cuenta = (): string => `000${prng.cadena(9, "0123456789")}`;
+  const urlMock = (ref: string): string => `https://pagos.mock.kuadrai.test/c/${ref}`;
+
+  const hoy = f(0);
+  const anioHoy = Number(hoy.slice(0, 4));
+  const mesHoy = Number(hoy.slice(5, 7));
+  const periodoAnterior =
+    mesHoy === 1 ? `${anioHoy - 1}-12` : `${anioHoy}-${String(mesHoy - 1).padStart(2, "0")}`;
+  const vencimientoF29 = `${hoy.slice(0, 7)}-20`;
+  const estadoF29 = hoy > vencimientoF29 ? "vencida" : "pendiente";
+
+  // ---------------------------------------------------------------- RUTs sintéticos
+  const rutCamila = ruts.persona();
+  const rutAustral = ruts.empresa(); // SpA de Rodrigo
+  const rutPaula = ruts.persona();
+  const rutDiego = ruts.persona();
+  const rutMaria = ruts.persona();
+  const rutMarta = ruts.persona();
+  const rutJosefa = ruts.persona();
+  const rutSur = ruts.empresa();
+  const rutAromos = ruts.empresa();
+  const rutCapacitaciones = ruts.empresa();
+
+  // ---------------------------------------------------------------- Usuarios
+  const usuarios: SeedUsuario[] = [
+    { uid: UIDS.camila, email: `camila@${DOMINIO_DEMO}`, nombreVisible: "Camila · Cerámica", roles: ["pyme"] },
+    { uid: UIDS.rodrigo, email: `rodrigo@${DOMINIO_DEMO}`, nombreVisible: "Rodrigo · Mantenciones Austral", roles: ["pyme"] },
+    { uid: UIDS.paula, email: `paula@${DOMINIO_DEMO}`, nombreVisible: "Paula · Contadora", roles: ["contador", "freelancer"] },
+    { uid: UIDS.diego, email: `diego@${DOMINIO_DEMO}`, nombreVisible: "Diego · Desarrollador freelance", roles: ["freelancer"] },
+  ];
+
+  const perfiles: Array<{
+    u: SeedUsuario;
+    rut: RutSintetico;
+    tipo: "persona_natural" | "empresa";
+    contabilidad: boolean;
+    dias: number;
+  }> = [
+    { u: usuarios[0]!, rut: rutCamila, tipo: "persona_natural", contabilidad: false, dias: -200 },
+    { u: usuarios[1]!, rut: rutAustral, tipo: "empresa", contabilidad: true, dias: -400 },
+    { u: usuarios[2]!, rut: rutPaula, tipo: "persona_natural", contabilidad: false, dias: -300 },
+    { u: usuarios[3]!, rut: rutDiego, tipo: "persona_natural", contabilidad: false, dias: -150 },
+  ];
+  for (const p of perfiles) {
+    const perfil = UserProfileSchema.parse({
+      uid: p.u.uid,
+      roles: p.u.roles satisfies Rol[],
+      nombreVisible: p.u.nombreVisible,
+      tipoContribuyente: p.tipo,
+      llevaContabilidad: p.contabilidad,
+      inicioActividades: true,
+      rutSealed: await sellar(p.u.uid, COLLECTIONS.users, p.u.uid, p.rut.normalizado),
+      rutIndex: indiceRut(p.rut.normalizado),
+      creadoEn: t(p.dias),
+    });
+    acc.registrar(COLLECTIONS.users, perfil.uid, perfil.uid, perfil as unknown as Record<string, unknown>);
+  }
+
+  // ---------------------------------------------------------------- Contrapartes
+  const cp = async (
+    ownerUid: string,
+    id: string,
+    nombre: string,
+    tipo: "pyme" | "persona" | "freelancer" | "proveedor",
+    retieneHonorarios: boolean,
+    pii: { rut?: RutSintetico; contacto?: string },
+    uidVinculado?: string,
+  ) => {
+    const col = COLLECTIONS.counterparties;
+    return acc.agregar(col, CounterpartySchema, {
+      ...base(id, ownerUid, -120),
+      nombre,
+      tipo,
+      retieneHonorarios,
+      ...(pii.rut
+        ? { rutSealed: await sellar(ownerUid, col, id, pii.rut.normalizado), rutIndex: indiceRut(pii.rut.normalizado) }
+        : {}),
+      ...(pii.contacto ? { contactoSealed: await sellar(ownerUid, col, id, pii.contacto) } : {}),
+      ...(uidVinculado ? { uidVinculado } : {}),
+    });
+  };
+
+  // Camila: clientas por Instagram (dos "M. G." para el caso de los $18.000).
+  await cp(UIDS.camila, "cp-camila-maria", "María G.", "persona", false, { rut: rutMaria, contacto: telefono() });
+  await cp(UIDS.camila, "cp-camila-marta", "Marta G.", "persona", false, { rut: rutMarta, contacto: telefono() });
+  await cp(UIDS.camila, "cp-camila-josefa", "Josefa R.", "persona", false, { rut: rutJosefa, contacto: telefono() });
+  // Rodrigo: clientes grandes, proveedor y los freelancers que le boletean.
+  await cp(UIDS.rodrigo, "cp-rodrigo-sur", "Constructora Sur SpA", "pyme", true, { rut: rutSur, contacto: `pagos@constructora-sur.${DOMINIO_DEMO}` });
+  await cp(UIDS.rodrigo, "cp-rodrigo-aromos", "Comunidad Edificio Los Aromos", "pyme", false, { rut: rutAromos, contacto: `administracion@losaromos.${DOMINIO_DEMO}` });
+  await cp(UIDS.rodrigo, "cp-rodrigo-capacitaciones", "Capacitaciones Andinas Ltda", "proveedor", true, { rut: rutCapacitaciones });
+  await cp(UIDS.rodrigo, "cp-rodrigo-diego", "Diego (desarrollo web)", "freelancer", false, { rut: rutDiego, contacto: telefono() }, UIDS.diego);
+  await cp(UIDS.rodrigo, "cp-rodrigo-paula", "Paula (contabilidad)", "freelancer", false, { rut: rutPaula, contacto: `paula@contacto.${DOMINIO_DEMO}` }, UIDS.paula);
+  // Diego y Paula: la SpA de Rodrigo como cliente (retiene honorarios).
+  await cp(UIDS.diego, "cp-diego-austral", "Mantenciones Eléctricas Austral SpA", "pyme", true, { rut: rutAustral, contacto: `rodrigo@contacto.${DOMINIO_DEMO}` }, UIDS.rodrigo);
+  await cp(UIDS.paula, "cp-paula-austral", "Mantenciones Eléctricas Austral SpA", "pyme", true, { rut: rutAustral }, UIDS.rodrigo);
+
+  // ---------------------------------------------------------------- Documentos tributarios
+  type Dte = 33 | 34 | 39 | 61;
+  const dte = (
+    ownerUid: string,
+    id: string,
+    codigo: Dte,
+    direccion: "emitido" | "recibido",
+    dias: number,
+    contraparte: { id?: string; nombre: string },
+    montos: { neto: number; iva: number; exento: number },
+    estadoPago: "pendiente" | "pagado_parcial" | "pagado" | "anulado",
+  ) =>
+    acc.agregar(COLLECTIONS.taxDocuments, TaxDocumentSchema, {
+      ...base(id, ownerUid, dias),
+      tipo: { clase: "dte", codigo },
+      direccion,
+      folio: folio(1000, 9999),
+      fechaEmision: f(dias),
+      ...(contraparte.id ? { contraparteId: contraparte.id } : {}),
+      contraparteNombre: contraparte.nombre,
+      neto: montos.neto,
+      iva: montos.iva,
+      exento: montos.exento,
+      total: montos.neto + montos.iva + montos.exento,
+      moneda: "CLP",
+      estadoPago,
+      origen: "mock",
+    });
+
+  // Camila: boletas electrónicas (39) con IVA incluido.
+  const boletaPlato = desgloseDesdeTotal(25_000);
+  const boletaTaller = desgloseDesdeTotal(32_000);
+  dte(UIDS.camila, "tax-camila-b001", 39, "emitido", -20, { id: "cp-camila-josefa", nombre: "Josefa R." }, { ...boletaPlato, exento: 0 }, "pagado");
+  dte(UIDS.camila, "tax-camila-b002", 39, "emitido", -6, { nombre: "Consumidor final" }, { ...boletaTaller, exento: 0 }, "pagado");
+
+  // Rodrigo: tres facturas a Constructora Sur que el cliente paga juntas en un solo
+  // abono de $1.428.000: el total menos la retención del IVA (cambio de sujeto) que
+  // informa el cliente. Los netos suman exactamente lo abonado.
+  const netosSur = [476_000, 512_000, 440_000] as const;
+  const facturasSur = netosSur.map((neto, i) =>
+    dte(UIDS.rodrigo, `tax-rodrigo-f00${i + 1}`, 33, "emitido", -55 + i * 7, { id: "cp-rodrigo-sur", nombre: "Constructora Sur SpA" }, { neto, iva: ivaDe(neto), exento: 0 }, "pendiente"),
+  );
+  // Factura vencida hace 12 días (plazo legal de 30 días, Ley 21.131): $640.000.
+  const facturaVencida = dte(UIDS.rodrigo, "tax-rodrigo-f004", 33, "emitido", -42, { id: "cp-rodrigo-sur", nombre: "Constructora Sur SpA" }, { neto: 537_815, iva: ivaDe(537_815), exento: 0 }, "pendiente");
+  dte(UIDS.rodrigo, "tax-rodrigo-f005", 33, "emitido", -25, { id: "cp-rodrigo-aromos", nombre: "Comunidad Edificio Los Aromos" }, { neto: 700_000, iva: ivaDe(700_000), exento: 0 }, "pendiente");
+  dte(UIDS.rodrigo, "tax-rodrigo-nc001", 61, "emitido", -18, { id: "cp-rodrigo-aromos", nombre: "Comunidad Edificio Los Aromos" }, { neto: 100_000, iva: ivaDe(100_000), exento: 0 }, "pendiente");
+  dte(UIDS.rodrigo, "tax-rodrigo-e001", 34, "recibido", -30, { id: "cp-rodrigo-capacitaciones", nombre: "Capacitaciones Andinas Ltda" }, { neto: 0, iva: 0, exento: 250_000 }, "pagado");
+
+  // ---------------------------------------------------------------- Acuerdo y servicios (Diego ↔ SpA de Rodrigo)
+  const tarifaDia = 85_000;
+  const desdeAcuerdo = -40;
+  const agreement = acc.agregar(COLLECTIONS.agreements, AgreementSchema, {
+    ...base("agr-diego-austral", UIDS.diego, desdeAcuerdo - 5),
+    freelancerUid: UIDS.diego,
+    clienteId: "cp-diego-austral",
+    clienteUid: UIDS.rodrigo,
+    servicio: "Desarrollo y mantención del portal de clientes",
+    tarifa: { unidad: "dia", monto: tarifaDia },
+    periodo: { desde: f(desdeAcuerdo), hasta: f(50) },
+    diasHabilesSolamente: true,
+    permiteMedioDia: true,
+    permiteHorasExtra: false,
+    clienteRetiene: true,
+    requiereBte: false,
+    estado: "activo",
+    origen: "negociacion",
+  });
+
+  const habiles: string[] = [];
+  for (let d = desdeAcuerdo; d <= -1; d++) if (esDiaHabil(f(d))) habiles.push(f(d));
+  const confirmados = habiles.slice(0, 10);
+  const recientes = habiles.slice(-3);
+  const notas = ["Ajustes de formulario de contacto", "Revisión de rendimiento", "Reunión de avance", "Corrección de errores reportados", "Despliegue a ambiente de pruebas"] as const;
+
+  const confirmationId = "conf-diego-austral-01";
+  const entryIds = confirmados.map((_, i) => `svc-diego-${String(i + 1).padStart(2, "0")}`);
+  confirmados.forEach((fecha, i) => {
+    acc.agregar(COLLECTIONS.services, ServiceEntrySchema, {
+      ...base(entryIds[i]!, UIDS.diego, desdeAcuerdo + i),
+      agreementId: agreement.id,
+      fecha,
+      cantidad: 1,
+      nota: prng.elegir(notas),
+      estado: "confirmado",
+      confirmationId,
+    });
+  });
+  recientes.forEach((fecha, i) => {
+    acc.agregar(COLLECTIONS.services, ServiceEntrySchema, {
+      ...base(`svc-diego-r${i + 1}`, UIDS.diego, -3 + i),
+      agreementId: agreement.id,
+      fecha,
+      cantidad: i === 1 ? 0.5 : 1,
+      nota: prng.elegir(notas),
+      estado: i === 2 ? "registrado" : "enviado",
+    });
+  });
+  acc.agregar(COLLECTIONS.confirmations, ConfirmationSchema, {
+    ...base(confirmationId, UIDS.diego, -14, -12),
+    agreementId: agreement.id,
+    entryIds,
+    // Solo el HMAC del token de un solo uso (el token nunca se guarda).
+    tokenHash: hmacHex(PEPPER_TOKENS_DEMO, `token-demo:${confirmationId}`),
+    expiraEn: t(-7),
+    usadoEn: t(-12),
+    decision: "confirmado",
+    entryIdsConfirmados: entryIds,
+  });
+
+  // ---------------------------------------------------------------- Boletas de honorarios (receipts)
+  const fechaBoletaDiego = f(-10);
+  const brutoDiego = montoServicio(confirmados.length, tarifaDia);
+  const tasaDiego = tasaRetencionBp(fechaBoletaDiego);
+  const retDiego = calcularRetencion(brutoDiego, tasaDiego);
+  const folioBheDiego = folio(100, 999);
+  acc.agregar(COLLECTIONS.receipts, ReceiptSchema, {
+    ...base("rcpt-diego-001", UIDS.diego, -10),
+    tipo: "BHE",
+    folio: folioBheDiego,
+    fechaEmision: fechaBoletaDiego,
+    agreementId: agreement.id,
+    periodo: { desde: confirmados[0]!, hasta: confirmados[confirmados.length - 1]! },
+    bruto: retDiego.bruto,
+    retencion: retDiego.retencion,
+    liquido: retDiego.liquido,
+    tasaBp: tasaDiego,
+    conRetencion: true,
+    origen: "mock",
+    cruce: { estado: "calza", diferencias: [] },
+  });
+
+  const fechaBoletaPaula = f(-8);
+  const tasaPaula = tasaRetencionBp(fechaBoletaPaula);
+  const retPaula = calcularRetencion(180_000, tasaPaula);
+  const folioBhePaula = folio(100, 999);
+  acc.agregar(COLLECTIONS.receipts, ReceiptSchema, {
+    ...base("rcpt-paula-001", UIDS.paula, -8),
+    tipo: "BHE",
+    folio: folioBhePaula,
+    fechaEmision: fechaBoletaPaula,
+    bruto: retPaula.bruto,
+    retencion: retPaula.retencion,
+    liquido: retPaula.liquido,
+    tasaBp: tasaPaula,
+    conRetencion: true,
+    origen: "mock",
+    cruce: { estado: "sin_acuerdo", diferencias: ["Servicio mensual de contabilidad sin acuerdo registrado en kuadrAI"] },
+  });
+
+  // Las mismas BHE, vistas como documentos recibidos por la SpA de Rodrigo.
+  for (const [id, cpId, nombre, folioBhe, fecha, bruto] of [
+    ["tax-rodrigo-bhe001", "cp-rodrigo-diego", "Diego (desarrollo web)", folioBheDiego, -10, retDiego.bruto],
+    ["tax-rodrigo-bhe002", "cp-rodrigo-paula", "Paula (contabilidad)", folioBhePaula, -8, retPaula.bruto],
+  ] as const) {
+    acc.agregar(COLLECTIONS.taxDocuments, TaxDocumentSchema, {
+      ...base(id, UIDS.rodrigo, fecha),
+      tipo: { clase: "honorarios", codigo: "BHE" },
+      direccion: "recibido",
+      folio: folioBhe,
+      fechaEmision: f(fecha),
+      contraparteId: cpId,
+      contraparteNombre: nombre,
+      neto: bruto,
+      iva: 0,
+      exento: 0,
+      total: bruto,
+      moneda: "CLP",
+      estadoPago: id === "tax-rodrigo-bhe001" ? "pagado" : "pendiente",
+      origen: "mock",
+    });
+  }
+
+  // ---------------------------------------------------------------- Obligaciones
+  const ivaBoletasCamila = boletaPlato.iva + boletaTaller.iva;
+  const obligaciones = [
+    { id: "obl-camila-f29", owner: UIDS.camila, tipo: "F29", descripcion: "Declaración mensual de IVA (boletas)", periodo: periodoAnterior, vencimiento: vencimientoF29, monto: ivaBoletasCamila, estado: estadoF29 },
+    { id: "obl-rodrigo-f29", owner: UIDS.rodrigo, tipo: "F29", descripcion: "Declaración mensual de IVA y PPM", periodo: periodoAnterior, vencimiento: vencimientoF29, monto: 512_400, estado: estadoF29 },
+    { id: "obl-rodrigo-ret", owner: UIDS.rodrigo, tipo: "retencion", descripcion: "Retención de boletas de honorarios recibidas (se declara en el F29)", periodo: periodoAnterior, vencimiento: vencimientoF29, monto: retDiego.retencion + retPaula.retencion, estado: estadoF29 },
+    { id: "obl-diego-f22", owner: UIDS.diego, tipo: "renta_F22", descripcion: "Declaración anual de renta (monto por estimar)", vencimiento: `${anioHoy + 1}-04-30`, monto: 0, estado: "pendiente" },
+  ] as const;
+  for (const o of obligaciones) {
+    acc.agregar(COLLECTIONS.obligations, ObligationSchema, {
+      ...base(o.id, o.owner, -5),
+      tipo: o.tipo,
+      descripcion: o.descripcion,
+      ...("periodo" in o ? { periodo: o.periodo } : {}),
+      vencimiento: o.vencimiento,
+      monto: o.monto,
+      estado: o.estado,
+      fuente: "Calendario tributario SII (datos de demo)",
+    });
+  }
+
+  // ---------------------------------------------------------------- Cobros (provider mock)
+  type EstadoCobro = "borrador" | "enviado" | "pendiente" | "pagado" | "rechazado" | "reembolsado" | "conciliado" | "anulado";
+  type OrigenCobro = "prefactura" | "acuerdo" | "venta_chat" | "fiado" | "split" | "manual";
+  const cobro = async (c: {
+    owner: string;
+    id: string;
+    prefijo: string;
+    monto: number;
+    asunto: string;
+    estado: EstadoCobro;
+    origen: { tipo: OrigenCobro; id: string };
+    dias: number;
+    pagador?: { nombre: string; email: string };
+    pagadoDias?: number;
+  }) => {
+    const ref = referencia(c.prefijo);
+    const enviado = c.estado !== "borrador";
+    return acc.agregar(COLLECTIONS.charges, ChargeSchema, {
+      ...base(c.id, c.owner, c.dias, c.pagadoDias ?? c.dias),
+      referencia: ref,
+      provider: "mock",
+      ...(enviado ? { providerId: `mock_${ref}`, url: urlMock(ref) } : {}),
+      monto: c.monto,
+      asunto: c.asunto,
+      estado: c.estado,
+      origen: c.origen,
+      ...(c.pagador
+        ? { pagadorNombre: c.pagador.nombre, pagadorEmailSealed: await sellar(c.owner, COLLECTIONS.charges, c.id, c.pagador.email) }
+        : {}),
+      ...(c.pagadoDias !== undefined ? { pagadoEn: t(c.pagadoDias), verificadoEn: t(c.pagadoDias) + 60_000 } : {}),
+    });
+  };
+
+  // Camila: dos cobros de $18.000 de dos "M. G." distintas (el abono no dice de cuál es).
+  await cobro({ owner: UIDS.camila, id: "chg-camila-taller", prefijo: "CAM", monto: 18_000, asunto: "Taller de torno del sábado", estado: "pendiente", origen: { tipo: "venta_chat", id: "venta-camila-taller" }, dias: -4, pagador: { nombre: "María G.", email: `maria.g@correo.${DOMINIO_DEMO}` } });
+  await cobro({ owner: UIDS.camila, id: "chg-camila-taza", prefijo: "CAM", monto: 18_000, asunto: "Taza esmaltada del martes", estado: "pendiente", origen: { tipo: "venta_chat", id: "venta-camila-taza" }, dias: -3, pagador: { nombre: "Marta G.", email: `marta.g@correo.${DOMINIO_DEMO}` } });
+  const cobroPlato = await cobro({ owner: UIDS.camila, id: "chg-camila-plato", prefijo: "CAM", monto: 25_000, asunto: "Set de platos de gres", estado: "conciliado", origen: { tipo: "venta_chat", id: "venta-camila-plato" }, dias: -21, pagador: { nombre: "Josefa R.", email: `josefa.r@correo.${DOMINIO_DEMO}` }, pagadoDias: -20 });
+  const cobroFiado = await cobro({ owner: UIDS.camila, id: "chg-camila-fiado", prefijo: "FIA", monto: 5_000, asunto: "Abono a la libreta de fiado", estado: "pagado", origen: { tipo: "fiado", id: "ledger-camila-josefa" }, dias: -9, pagadoDias: -9 });
+  await cobro({ owner: UIDS.camila, id: "chg-camila-borrador", prefijo: "CAM", monto: 32_000, asunto: "Taller grupal (borrador)", estado: "borrador", origen: { tipo: "manual", id: "manual-camila-01" }, dias: -1 });
+  // Rodrigo
+  await cobro({ owner: UIDS.rodrigo, id: "chg-rodrigo-f004", prefijo: "AUS", monto: facturaVencida.total, asunto: "Factura de mantención eléctrica (vencida)", estado: "enviado", origen: { tipo: "prefactura", id: facturaVencida.id }, dias: -42, pagador: { nombre: "Constructora Sur SpA", email: `pagos@constructora-sur.${DOMINIO_DEMO}` } });
+  await cobro({ owner: UIDS.rodrigo, id: "chg-rodrigo-rechazado", prefijo: "AUS", monto: 150_000, asunto: "Visita de emergencia", estado: "rechazado", origen: { tipo: "manual", id: "manual-rodrigo-01" }, dias: -15 });
+  await cobro({ owner: UIDS.rodrigo, id: "chg-rodrigo-anulado", prefijo: "AUS", monto: 99_000, asunto: "Prefactura duplicada", estado: "anulado", origen: { tipo: "prefactura", id: "pref-rodrigo-dup" }, dias: -33 });
+  // Diego: la pyme paga el líquido (retiene la BHE).
+  const cobroDiego = await cobro({ owner: UIDS.diego, id: "chg-diego-001", prefijo: "DIE", monto: retDiego.liquido, asunto: "Honorarios desarrollo portal (10 días)", estado: "conciliado", origen: { tipo: "acuerdo", id: agreement.id }, dias: -10, pagador: { nombre: "Mantenciones Eléctricas Austral SpA", email: `rodrigo@contacto.${DOMINIO_DEMO}` }, pagadoDias: -7 });
+  await cobro({ owner: UIDS.diego, id: "chg-diego-reemb", prefijo: "DIE", monto: tarifaDia, asunto: "Día duplicado (reembolsado)", estado: "reembolsado", origen: { tipo: "acuerdo", id: agreement.id }, dias: -30, pagadoDias: -29 });
+  // Paula
+  await cobro({ owner: UIDS.paula, id: "chg-paula-001", prefijo: "PAU", monto: retPaula.liquido, asunto: "Honorarios de contabilidad del mes", estado: "pendiente", origen: { tipo: "manual", id: "rcpt-paula-001" }, dias: -8, pagador: { nombre: "Mantenciones Eléctricas Austral SpA", email: `rodrigo@contacto.${DOMINIO_DEMO}` } });
+
+  // ---------------------------------------------------------------- Movimientos bancarios
+  const movimiento = async (m: {
+    owner: string;
+    id: string;
+    dias: number;
+    monto: number;
+    glosaEnmascarada: string;
+    glosaOriginal: string;
+    rutOrigen?: RutSintetico;
+    nombreOrigen?: string;
+    banco?: string;
+    categoria?: string;
+    estado: "sin_conciliar" | "propuesto" | "conciliado" | "ignorado";
+  }) => {
+    const col = COLLECTIONS.bankMovements;
+    return acc.agregar(col, BankMovementSchema, {
+      ...base(m.id, m.owner, m.dias),
+      fecha: f(m.dias),
+      monto: m.monto,
+      glosaEnmascarada: m.glosaEnmascarada,
+      glosaSealed: await sellar(m.owner, col, m.id, m.glosaOriginal),
+      ...(m.rutOrigen
+        ? { rutOrigenSealed: await sellar(m.owner, col, m.id, m.rutOrigen.normalizado), rutOrigenIndex: indiceRut(m.rutOrigen.normalizado) }
+        : {}),
+      ...(m.nombreOrigen ? { nombreOrigen: m.nombreOrigen } : {}),
+      banco: m.banco ?? "Banco Demo",
+      cartolaId: `cartola-${m.owner}-${f(-1).slice(0, 7)}`,
+      ...(m.categoria ? { categoria: m.categoria } : {}),
+      estado: m.estado,
+    });
+  };
+  const ult4 = (c: string): string => c.slice(-4);
+
+  // Camila: "M. GONZALEZ" $18.000, ¿taller o taza? No calza con un único cobro.
+  const ctaMaria = cuenta();
+  await movimiento({ owner: UIDS.camila, id: "mov-camila-01", dias: -2, monto: 18_000, glosaEnmascarada: `TRANSF DE M. GONZALEZ ***-${rutMaria.dv} CTA ****${ult4(ctaMaria)}`, glosaOriginal: `TRANSFERENCIA DE MARIA GONZALEZ RUT ${rutMaria.conPuntos} CTA ${ctaMaria}`, rutOrigen: rutMaria, nombreOrigen: "M. GONZALEZ", estado: "sin_conciliar" });
+  const ctaJosefa = cuenta();
+  const movPlato = await movimiento({ owner: UIDS.camila, id: "mov-camila-02", dias: -20, monto: 25_000, glosaEnmascarada: `TRANSF DE J. ROJAS ***-${rutJosefa.dv} REF ${cobroPlato.referencia}`, glosaOriginal: `TRANSFERENCIA DE JOSEFA ROJAS RUT ${rutJosefa.conPuntos} CTA ${ctaJosefa} REF ${cobroPlato.referencia}`, rutOrigen: rutJosefa, nombreOrigen: "J. ROJAS", estado: "conciliado" });
+  await movimiento({ owner: UIDS.camila, id: "mov-camila-03", dias: -5, monto: -48_500, glosaEnmascarada: "COMPRA ARCILLA Y ESMALTES", glosaOriginal: "COMPRA DEBITO ARCILLAS DEL SUR LTDA SUC 12", categoria: "insumos", estado: "sin_conciliar" });
+  await movimiento({ owner: UIDS.camila, id: "mov-camila-04", dias: -3, monto: -12_990, glosaEnmascarada: "COMPRA SUPERMERCADO", glosaOriginal: "COMPRA DEBITO SUPERMERCADO DEMO LOCAL 45", categoria: "personal", estado: "ignorado" });
+  const movFiado = await movimiento({ owner: UIDS.camila, id: "mov-camila-05", dias: -9, monto: 5_000, glosaEnmascarada: `ABONO MOCK REF ${cobroFiado.referencia}`, glosaOriginal: `ABONO PASARELA MOCK ORDEN ${cobroFiado.referencia} PAGADOR ${rutJosefa.conPuntos}`, estado: "conciliado" });
+
+  // Rodrigo: un solo abono por tres facturas, menos la retención.
+  const ctaSur = cuenta();
+  const totalNetosSur = netosSur.reduce((a, b) => a + b, 0);
+  const movSur = await movimiento({ owner: UIDS.rodrigo, id: "mov-rodrigo-01", dias: -6, monto: totalNetosSur, glosaEnmascarada: `TRANSF DE CONSTRUCTORA SUR SPA ***-${rutSur.dv} CTA ****${ult4(ctaSur)}`, glosaOriginal: `TRANSFERENCIA DE CONSTRUCTORA SUR SPA RUT ${rutSur.conPuntos} CTA ${ctaSur} PAGO PROVEEDORES`, rutOrigen: rutSur, nombreOrigen: "CONSTRUCTORA SUR SPA", banco: "Banco Demo Empresas", estado: "propuesto" });
+  const ctaAromos = cuenta();
+  await movimiento({ owner: UIDS.rodrigo, id: "mov-rodrigo-02", dias: -4, monto: 300_000, glosaEnmascarada: `TRANSF DE COMUNIDAD ED LOS AROMOS ***-${rutAromos.dv}`, glosaOriginal: `TRANSFERENCIA DE COMUNIDAD EDIFICIO LOS AROMOS RUT ${rutAromos.conPuntos} CTA ${ctaAromos} ABONO`, rutOrigen: rutAromos, nombreOrigen: "COMUNIDAD ED LOS AROMOS", banco: "Banco Demo Empresas", estado: "sin_conciliar" });
+  await movimiento({ owner: UIDS.rodrigo, id: "mov-rodrigo-03", dias: -5, monto: -2_450_000, glosaEnmascarada: "PAGO NOMINA REMUNERACIONES", glosaOriginal: "PAGO MASIVO NOMINA REMUNERACIONES 6 TRABAJADORES", banco: "Banco Demo Empresas", categoria: "sueldos", estado: "ignorado" });
+  await movimiento({ owner: UIDS.rodrigo, id: "mov-rodrigo-04", dias: -7, monto: -retDiego.liquido, glosaEnmascarada: `PAGO WEB MOCK REF ${cobroDiego.referencia}`, glosaOriginal: `PAGO WEB PASARELA MOCK ORDEN ${cobroDiego.referencia} BENEFICIARIO ${rutDiego.conPuntos}`, banco: "Banco Demo Empresas", categoria: "honorarios", estado: "sin_conciliar" });
+
+  // Diego: abono del cobro con referencia (calza casi con certeza).
+  const movDiego = await movimiento({ owner: UIDS.diego, id: "mov-diego-01", dias: -7, monto: retDiego.liquido, glosaEnmascarada: `ABONO MOCK REF ${cobroDiego.referencia}`, glosaOriginal: `ABONO PASARELA MOCK ORDEN ${cobroDiego.referencia} PAGADOR ${rutAustral.conPuntos}`, rutOrigen: rutAustral, estado: "conciliado" });
+
+  // ---------------------------------------------------------------- Conciliaciones y reglas
+  acc.agregar(COLLECTIONS.reconciliations, ReconciliationSchema, {
+    ...base("rec-rodrigo-sur-01", UIDS.rodrigo, -6),
+    movementIds: [movSur.id],
+    objetivos: facturasSur.map((fx) => ({ tipo: "taxDocument" as const, id: fx.id, montoAplicado: fx.neto })),
+    confianza: 82,
+    justificacion: [
+      "El abono viene de Constructora Sur SpA (mismo RUT que las facturas, vía blind index).",
+      `Tres facturas pendientes suman ${facturasSur.reduce((a, fx) => a + fx.total, 0)} con IVA; el abono es igual a la suma de sus netos.`,
+      "La diferencia coincide con el IVA retenido por el cliente: confirmar con el comprobante de retención.",
+    ],
+    origen: "auto",
+    estado: "propuesto",
+  });
+  acc.agregar(COLLECTIONS.reconciliations, ReconciliationSchema, {
+    ...base("rec-camila-plato-01", UIDS.camila, -20),
+    movementIds: [movPlato.id],
+    objetivos: [{ tipo: "charge", id: cobroPlato.id, montoAplicado: cobroPlato.monto }],
+    confianza: 98,
+    justificacion: ["La glosa trae la referencia del cobro y el monto calza exacto."],
+    origen: "auto",
+    estado: "confirmado",
+  });
+  acc.agregar(COLLECTIONS.reconciliations, ReconciliationSchema, {
+    ...base("rec-camila-fiado-01", UIDS.camila, -9),
+    movementIds: [movFiado.id],
+    objetivos: [{ tipo: "charge", id: cobroFiado.id, montoAplicado: cobroFiado.monto }],
+    confianza: 99,
+    justificacion: ["Abono de la pasarela con la orden del cobro de fiado; estado reconsultado en el proveedor."],
+    origen: "auto",
+    estado: "confirmado",
+  });
+  acc.agregar(COLLECTIONS.reconciliations, ReconciliationSchema, {
+    ...base("rec-diego-001", UIDS.diego, -7),
+    movementIds: [movDiego.id],
+    objetivos: [{ tipo: "charge", id: cobroDiego.id, montoAplicado: cobroDiego.monto }],
+    confianza: 99,
+    justificacion: ["La glosa trae la referencia del cobro y el monto es el líquido de la BHE."],
+    origen: "auto",
+    estado: "confirmado",
+  });
+  acc.agregar(COLLECTIONS.rules, ReconciliationRuleSchema, {
+    ...base("rule-rodrigo-sur", UIDS.rodrigo, -90, -6),
+    patron: "CONSTRUCTORA SUR SPA",
+    contraparteId: "cp-rodrigo-sur",
+    vecesAplicada: 3,
+  });
+
+  // ---------------------------------------------------------------- Fiado, alias, ahorro, consentimientos
+  acc.agregar(COLLECTIONS.ledgers, LedgerSchema, {
+    ...base("ledger-camila-josefa", UIDS.camila, -30, -9),
+    clienteId: "cp-camila-josefa",
+    clienteNombre: "Josefa R.",
+    saldo: 12_000 - cobroFiado.monto,
+    tope: 30_000,
+    movimientos: [
+      { id: "ldg-01", tipo: "cargo", monto: 12_000, detalle: "Dos tazas esmaltadas", creadoEn: t(-30) },
+      { id: "ldg-02", tipo: "abono", monto: cobroFiado.monto, detalle: "Abono por link de cobro", chargeId: cobroFiado.id, creadoEn: t(-9) },
+    ],
+  });
+
+  const ctaCamila = cuenta();
+  acc.agregar(COLLECTIONS.aliases, AliasSchema, {
+    ...base("alias-camila", UIDS.camila, -100),
+    handle: "@camila",
+    nombreVisible: "Camila · Cerámica",
+    destinoSealed: await sellar(UIDS.camila, COLLECTIONS.aliases, "alias-camila", `Banco Demo · Cuenta Vista ${ctaCamila} · ${rutCamila.normalizado}`),
+    destinoUltimos4: ult4(ctaCamila),
+    verificado: true,
+  });
+  const telDiego = telefono();
+  const ctaDiego = cuenta();
+  acc.agregar(COLLECTIONS.aliases, AliasSchema, {
+    ...base("alias-diego", UIDS.diego, -60, -1),
+    telefonoSealed: await sellar(UIDS.diego, COLLECTIONS.aliases, "alias-diego", telDiego),
+    telefonoIndex: indiceTelefono(telDiego),
+    nombreVisible: "Diego · Desarrollador",
+    destinoSealed: await sellar(UIDS.diego, COLLECTIONS.aliases, "alias-diego", `Banco Demo · Cuenta Corriente ${ctaDiego} · ${rutDiego.normalizado}`),
+    destinoUltimos4: ult4(ctaDiego),
+    verificado: true,
+    // Caso suplantación: alguien pidió cambiar el destino por WhatsApp; bloqueado hasta reconfirmar.
+    cambioPendiente: { solicitadoEn: t(-1), canalSolicitud: "whatsapp" },
+  });
+
+  acc.agregar(COLLECTIONS.savingsGoals, SavingsGoalSchema, {
+    ...base("goal-camila-horno", UIDS.camila, -90, -2),
+    nombre: "Horno eléctrico nuevo",
+    meta: 900_000,
+    acumulado: 240_000,
+    fechaObjetivo: f(120),
+  });
+  acc.agregar(COLLECTIONS.savingsGoals, SavingsGoalSchema, {
+    ...base("goal-diego-impuestos", UIDS.diego, -60, -7),
+    nombre: "Bolsa de impuestos",
+    meta: 400_000,
+    acumulado: 130_000,
+    automatica: "bolsa_impuestos",
+  });
+
+  acc.agregar(COLLECTIONS.consents, ConsentSchema, {
+    ...base("consent-camila-cartola", UIDS.camila, -100),
+    tipo: "cartola_subida",
+    institucion: "Banco Demo",
+    finalidad: "Conciliar los abonos de la cartola con los cobros y boletas del negocio.",
+    datos: ["movimientos", "glosas", "montos"],
+    vigenteHasta: f(365),
+    estado: "autorizado",
+    otorgadoEn: t(-100),
+  });
+  acc.agregar(COLLECTIONS.consents, ConsentSchema, {
+    ...base("consent-paula-ia", UIDS.paula, -50),
+    tipo: "ia_procesamiento",
+    institucion: "kuadrAI",
+    finalidad: "Procesar con IA datos seudonimizados para explicar movimientos y conciliar.",
+    datos: ["movimientos_seudonimizados", "documentos_tributarios"],
+    vigenteHasta: f(315),
+    estado: "autorizado",
+    otorgadoEn: t(-50),
+  });
+
+  return { usuarios, documentos: acc.docs };
+}

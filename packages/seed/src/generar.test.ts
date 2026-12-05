@@ -1,0 +1,214 @@
+import { createHash } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import type { FieldSealer } from "@kuadrai/crypto";
+import {
+  AgreementSchema,
+  AliasSchema,
+  BankMovementSchema,
+  ChargeSchema,
+  COLLECTIONS,
+  ConfirmationSchema,
+  ConsentSchema,
+  CounterpartySchema,
+  esRutValido,
+  LedgerSchema,
+  ObligationSchema,
+  ReceiptSchema,
+  ReconciliationRuleSchema,
+  ReconciliationSchema,
+  SavingsGoalSchema,
+  ServiceEntrySchema,
+  TaxDocumentSchema,
+  UserProfileSchema,
+  type SealedBox,
+} from "@kuadrai/shared";
+import { generarSeed } from "./generar";
+import { esRutSintetico } from "./rut-sintetico";
+import type { Seed } from "./tipos";
+import { calcularRetencion, tasaRetencionBp } from "./util";
+
+const AHORA = Date.UTC(2026, 11, 5, 15, 0, 0); // 2026-12-05 12:00 en Santiago
+
+/** Sealer falso determinista: el ct es un hash, nunca contiene el texto. Registra cada llamada. */
+function sealerFalso() {
+  const llamadas: Array<{ plain: string; aad: string }> = [];
+  const sealer: FieldSealer = {
+    async seal(plain: string, aad: string): Promise<SealedBox> {
+      llamadas.push({ plain, aad });
+      const ct = createHash("sha256").update(`${aad}\u0000${plain}`).digest("base64");
+      return { v: 1, ct, iv: "iv", tag: "tag", wrappedDek: "dek", kmsKeyVersion: "fake/v1" };
+    },
+    async open(): Promise<string> {
+      throw new Error("no se usa");
+    },
+  };
+  return { sealer, llamadas };
+}
+
+async function correr() {
+  const s = sealerFalso();
+  const seed = await generarSeed({ sealer: s.sealer, ahora: AHORA });
+  return { seed, llamadas: s.llamadas };
+}
+
+function* recorrer(valor: unknown, ruta = "$"): Generator<[string, unknown]> {
+  yield [ruta, valor];
+  if (Array.isArray(valor)) {
+    for (let i = 0; i < valor.length; i++) yield* recorrer(valor[i], `${ruta}[${i}]`);
+  } else if (valor !== null && typeof valor === "object") {
+    for (const [k, v] of Object.entries(valor)) yield* recorrer(v, `${ruta}.${k}`);
+  }
+}
+
+const ESQUEMAS: Record<string, { parse(d: unknown): unknown }> = {
+  [COLLECTIONS.users]: UserProfileSchema,
+  [COLLECTIONS.counterparties]: CounterpartySchema,
+  [COLLECTIONS.taxDocuments]: TaxDocumentSchema,
+  [COLLECTIONS.obligations]: ObligationSchema,
+  [COLLECTIONS.agreements]: AgreementSchema,
+  [COLLECTIONS.services]: ServiceEntrySchema,
+  [COLLECTIONS.confirmations]: ConfirmationSchema,
+  [COLLECTIONS.receipts]: ReceiptSchema,
+  [COLLECTIONS.charges]: ChargeSchema,
+  [COLLECTIONS.bankMovements]: BankMovementSchema,
+  [COLLECTIONS.reconciliations]: ReconciliationSchema,
+  [COLLECTIONS.rules]: ReconciliationRuleSchema,
+  [COLLECTIONS.ledgers]: LedgerSchema,
+  [COLLECTIONS.aliases]: AliasSchema,
+  [COLLECTIONS.savingsGoals]: SavingsGoalSchema,
+  [COLLECTIONS.consents]: ConsentSchema,
+};
+
+const docs = (seed: Seed, coleccion: string) => seed.documentos.filter((d) => d.coleccion === coleccion).map((d) => d.data as Record<string, unknown>);
+
+describe("generarSeed", () => {
+  it("cada documento valida con el esquema de su colección", async () => {
+    const { seed } = await correr();
+    expect(seed.documentos.length).toBeGreaterThan(50);
+    for (const d of seed.documentos) {
+      const esquema = ESQUEMAS[d.coleccion];
+      expect(esquema, `sin esquema para ${d.coleccion}`).toBeDefined();
+      expect(() => esquema!.parse(d.data), `${d.coleccion}/${d.id}`).not.toThrow();
+    }
+  });
+
+  it("cubre las colecciones pedidas por la ficha", async () => {
+    const { seed } = await correr();
+    for (const c of Object.keys(ESQUEMAS)) expect(docs(seed, c).length, c).toBeGreaterThan(0);
+    const codigos = new Set(docs(seed, COLLECTIONS.taxDocuments).map((d) => JSON.stringify(d.tipo)));
+    for (const codigo of [33, 34, 39, 61]) expect(codigos.has(JSON.stringify({ clase: "dte", codigo }))).toBe(true);
+    expect(codigos.has(JSON.stringify({ clase: "honorarios", codigo: "BHE" }))).toBe(true);
+    const estados = new Set(docs(seed, COLLECTIONS.charges).map((d) => d.estado));
+    expect(estados.size).toBeGreaterThanOrEqual(5);
+    expect(docs(seed, COLLECTIONS.charges).every((d) => d.provider === "mock")).toBe(true);
+  });
+
+  it("es determinista: dos corridas producen el mismo resultado", async () => {
+    const a = await correr();
+    const b = await correr();
+    expect(JSON.stringify(b.seed)).toBe(JSON.stringify(a.seed));
+    expect(b.llamadas).toEqual(a.llamadas);
+  });
+
+  it("todos los RUT sellados son válidos (módulo 11) y sintéticos", async () => {
+    const { llamadas } = await correr();
+    const ruts = llamadas.map((l) => l.plain).filter((p) => /^\d{7,8}-[\dK]$/.test(p));
+    expect(ruts.length).toBeGreaterThan(10);
+    for (const r of ruts) {
+      expect(esRutValido(r), r).toBe(true);
+      expect(esRutSintetico(Number(r.split("-")[0])), r).toBe(true);
+    }
+  });
+
+  it("todos los montos son enteros CLP", async () => {
+    const { seed } = await correr();
+    const claves = /^(monto|neto|iva|exento|total|bruto|retencion|liquido|saldo|tope|meta|acumulado|montoAplicado)$/;
+    let revisados = 0;
+    for (const [ruta, v] of recorrer(seed)) {
+      const clave = ruta.split(".").pop()!.replace(/\[\d+\]$/, "");
+      if (claves.test(clave)) {
+        expect(Number.isSafeInteger(v), `${ruta}=${String(v)}`).toBe(true);
+        revisados++;
+      }
+    }
+    expect(revisados).toBeGreaterThan(50);
+  });
+
+  it("ningún string del seed contiene un texto que se selló", async () => {
+    const { seed, llamadas } = await correr();
+    const secretos = new Set<string>();
+    for (const { plain } of llamadas) {
+      secretos.add(plain);
+      // También el cuerpo del RUT (con y sin puntos) y cualquier RUT dentro de una glosa.
+      for (const m of plain.matchAll(/(\d{1,2})\.?(\d{3})\.?(\d{3})-[\dK]/g)) {
+        secretos.add(`${m[1]}${m[2]}${m[3]}`);
+        secretos.add(`${m[1]}.${m[2]}.${m[3]}`);
+      }
+    }
+    expect(llamadas.length).toBeGreaterThan(30);
+    for (const [ruta, v] of recorrer(seed)) {
+      if (typeof v !== "string") continue;
+      for (const s of secretos) expect(v.includes(s), `${ruta} contiene un texto sellado`).toBe(false);
+    }
+  });
+
+  it("cada documento pertenece a un usuario del seed y el AAD liga dueño y ruta", async () => {
+    const { seed, llamadas } = await correr();
+    const uids = new Set(seed.usuarios.map((u) => u.uid));
+    const rutas = new Set(seed.documentos.map((d) => `${d.ownerUid}:${d.coleccion}/${d.id}`));
+    for (const d of seed.documentos) {
+      expect(uids.has(d.ownerUid)).toBe(true);
+      const dueno = d.coleccion === COLLECTIONS.users ? d.data.uid : d.data.ownerUid;
+      expect(dueno, `${d.coleccion}/${d.id}`).toBe(d.ownerUid);
+      expect(d.data.id ?? d.data.uid).toBe(d.id);
+    }
+    for (const { aad } of llamadas) expect(rutas.has(aad), aad).toBe(true);
+  });
+
+  it("usuarios con uid fijo, correo de demo y roles", async () => {
+    const { seed } = await correr();
+    expect(seed.usuarios.map((u) => u.uid)).toEqual(["seed-camila", "seed-rodrigo", "seed-paula", "seed-diego"]);
+    for (const u of seed.usuarios) {
+      expect(u.email.endsWith("@demo.kuadrai.test")).toBe(true);
+      expect(u.roles.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("las boletas de honorarios tienen la retención del año de emisión", async () => {
+    const { seed } = await correr();
+    const receipts = docs(seed, COLLECTIONS.receipts);
+    expect(receipts.length).toBeGreaterThan(0);
+    for (const r of receipts) {
+      const bp = tasaRetencionBp(r.fechaEmision as string);
+      expect(r.tasaBp).toBe(bp);
+      const esperado = calcularRetencion(r.bruto as number, bp);
+      expect(r.retencion).toBe(esperado.retencion);
+      expect(r.liquido).toBe(esperado.liquido);
+    }
+    // 2026: 15,25 %
+    const diego = receipts.find((r) => r.id === "rcpt-diego-001")!;
+    expect(diego).toMatchObject({ tasaBp: 1525, bruto: 850_000, retencion: 129_625, liquido: 720_375 });
+  });
+
+  it("caso Rodrigo: un abono de $1.428.000 junta tres facturas menos la retención", async () => {
+    const { seed } = await correr();
+    const mov = docs(seed, COLLECTIONS.bankMovements).find((m) => m.id === "mov-rodrigo-01")!;
+    expect(mov.monto).toBe(1_428_000);
+    const rec = docs(seed, COLLECTIONS.reconciliations).find((r) => r.id === "rec-rodrigo-sur-01")!;
+    const objetivos = rec.objetivos as Array<{ id: string; montoAplicado: number }>;
+    expect(objetivos).toHaveLength(3);
+    expect(objetivos.reduce((a, o) => a + o.montoAplicado, 0)).toBe(1_428_000);
+    const totales = docs(seed, COLLECTIONS.taxDocuments)
+      .filter((d) => objetivos.some((o) => o.id === d.id))
+      .reduce((a, d) => a + (d.total as number), 0);
+    expect(totales).toBeGreaterThan(1_428_000);
+  });
+
+  it("caso Camila: \"M. GONZALEZ\" $18.000 no calza con un único cobro", async () => {
+    const { seed } = await correr();
+    const mov = docs(seed, COLLECTIONS.bankMovements).find((m) => m.id === "mov-camila-01")!;
+    expect(mov).toMatchObject({ monto: 18_000, nombreOrigen: "M. GONZALEZ", estado: "sin_conciliar" });
+    const candidatos = docs(seed, COLLECTIONS.charges).filter((c) => c.ownerUid === "seed-camila" && c.monto === 18_000);
+    expect(candidatos.length).toBe(2);
+  });
+});
