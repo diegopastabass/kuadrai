@@ -85,35 +85,70 @@ Toda acción hacia afuera (enviar mensajes, emitir facturas, marcar pagos) requi
 | Motor de conciliación y agente con herramientas | Canal WhatsApp (chat web con look de WhatsApp)            |
 | Verificador de comprobantes (OCR)               | Llegada de transferencias (botón que inyecta movimientos) |
 
-## Arquitectura (tentativa)
+## Arquitectura
 
-> ⚠️ Stack por confirmar con el equipo. Esta sección se actualizará.
+Monorepo pnpm en TypeScript estricto sobre **Next.js 16.5 + Firebase** ([ADR-0001](docs/adr/0001-stack.md)). Es un monolito modular organizado en puertos y adaptadores: un solo deploy web y los agentes fuera del request HTTP ([diseño completo](docs/specs/mvp/design.md)).
 
+```mermaid
+flowchart LR
+  U["Navegador"]
+
+  subgraph FB["Firebase / Google Cloud"]
+    AUTH["Firebase Auth"]
+    WEB["App Hosting (Cloud Run)<br/>Next.js: UI, Server Actions<br/>y Route Handlers"]
+    DB[("Cloud Firestore<br/>+ Security Rules")]
+    ST[("Cloud Storage")]
+    FN["Cloud Functions 2nd gen<br/>orquestador de agentes"]
+    SEC["Secret Manager<br/>+ Cloud KMS"]
+  end
+
+  LLM["Gemini Flash (Vertex AI)<br/>vía Genkit, detrás de LlmPort"]
+  PAY["Payku<br/>solo cobros (PayIn)"]
+
+  U -->|inicia sesión| AUTH
+  U -->|"HTTPS + cookie de sesión"| WEB
+  U -.->|"solo lectura de lo propio"| DB
+  WEB -->|verifica sesión| AUTH
+  WEB -->|"Admin SDK: toda escritura"| DB
+  WEB --> ST
+  WEB --> SEC
+  DB -->|trigger| FN
+  FN --> DB
+  FN -->|datos seudonimizados| LLM
+  WEB -->|"crea y consulta cobros"| PAY
+  PAY -->|webhook| WEB
 ```
-┌──────────────┐     ┌──────────────────────────┐     ┌──────────────┐
-│  Web app     │────►│  API                     │────►│  PostgreSQL  │
-│  (React)     │     │  - Prefacturas / cobros  │     └──────────────┘
-│  - Dashboard │     │  - Ingesta de cartolas   │
-│  - Chat      │     │  - Motor de conciliación │     ┌──────────────┐
-│  - Link de   │     │  - Agente (tool use)     │────►│  LLM API     │
-│    cobro     │     └──────────────────────────┘     └──────────────┘
-└──────────────┘
-```
 
-**Herramientas del agente (borrador):** `buscar_movimientos`, `buscar_facturas`, `crear_prefactura`, `proponer_conciliacion`, `confirmar_conciliacion`, `verificar_comprobante`, `guardar_regla`, `redactar_recordatorio`.
+El diagrama muestra la arquitectura objetivo del MVP. El avance de cada pieza está en [`PROGRESS.md`](PROGRESS.md):
 
-**Modelo de datos (borrador):**
+| Pieza | Estado |
+| --- | --- |
+| Login con Firebase Auth y cookie de sesión | Implementado, probado en emuladores |
+| Security Rules de Firestore y Storage (*deny-by-default*) | Implementado, con tests |
+| Cifrado de campos (AES-256-GCM), índice ciego y auditoría encadenada | Implementado con llave de prueba; falta Cloud KMS |
+| Contratos de agentes, registro de herramientas y mandatos | Implementado en `packages/agents` |
+| Adaptadores de Payku, SII y finanzas abiertas | Puertos definidos; adaptadores en construcción |
+| Orquestador en Cloud Functions y modelo de lenguaje | Pendiente |
+| Despliegue en App Hosting y App Check | Pendiente ([guía](docs/setup-gcp.md)) |
 
-```
-Cliente      { id, rut, nombre, email, telefono }
-Prefactura   { id, referencia, cliente_id, items[], neto, iva, total,
-               estado: borrador → enviada → aprobada → facturada → pagada_parcial → pagada → conciliada,
-               factura_folio? }
-Movimiento   { id, fecha, monto, descripcion, rut_origen?, nombre_origen?, banco, cartola_id }
-Conciliacion { id, movimiento_id, prefactura_id, monto_aplicado, confianza, justificacion,
-               origen: auto | usuario | regla }
-Regla        { id, patron, cliente_id, creada_por, veces_aplicada }
-```
+### Paquetes
+
+| Ruta | Contenido |
+| --- | --- |
+| `apps/web` | App Next.js con el sistema de diseño Astryx ([ADR-0006](docs/adr/0006-astryx.md)) |
+| `functions` | Cloud Functions |
+| `packages/agents` | Núcleo de agentes, sin dependencias de Next ni Firebase |
+| `packages/shared` | Esquemas Zod, tipos, puertos y reglas de dominio |
+| `packages/crypto` | Cifrado de campos, HMAC y auditoría |
+| `packages/integrations` | Adaptadores de Payku, SII y finanzas abiertas |
+| `packages/seed` | Datos de demo 100 % sintéticos |
+| `tests/rules` | Tests de Security Rules en el emulador |
+
+### Datos
+
+Las colecciones de Firestore se definen en [`packages/shared/src/schemas/collections.ts`](packages/shared/src/schemas/collections.ts): usuarios y auditoría, contrapartes y documentos del SII, servicios a honorarios, cobros y mandatos, y conciliación. El navegador no escribe en las colecciones de dominio; esas escrituras pasan por el servidor.
+
+El desarrollo y los tests corren en Firebase Emulator Suite (proyecto `demo-kuadrai`), sin credenciales ni costo ([ADR-0007](docs/adr/0007-costo-minimo.md)).
 
 ## Cumplimiento legal y seguridad
 
