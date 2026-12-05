@@ -26,7 +26,8 @@
 | 2026-12-05 20:30 | T-07 | f15cedb | Página `/estilo` + `components/brand`; contraste AA del botón primario (4,53:1) | `docs/evidence/T-07-estilo-*.jpg` |
 | 2026-12-05 20:30 | T-05 | a3c78ae | Login, session cookie `__session`, `/api/session`, proxy y `/dashboard` | auditor OK, 46 tests |
 | 2026-12-05 20:50 | T-05 | 1f5c994 | Hallazgos M1/M2/B1/B2 del auditor; E2E manual de login/logout con seed en emuladores | 66 tests web, login OK |
-| 2026-12-05 22:50 | Diseño | (este) | Prototipo de baja fidelidad (13 pantallas: Hoy, Modo cuadre, chat, honorarios, ejes del track) en `docs/prototipo/` | Revisado en navegador, sin errores de consola |
+| 2026-12-05 22:50 | Diseño | 62a9bb1 | Prototipo de baja fidelidad (13 pantallas: Hoy, Modo cuadre, chat, honorarios, ejes del track) en `docs/prototipo/` | Revisado en navegador, sin errores de consola |
+| 2026-12-05 21:20 | W2 (contrato) | (este) | Ports PaymentProvider/SiiConnector/OpenFinanceProvider, tablas retención/feriados/plazos, @kuadrai/integrations, sealer/auditoría/Firestore Admin en web, navegación, fichas W2 | `pnpm verify` verde |
 
 ## Estado de la Fase 0
 
@@ -67,6 +68,33 @@ Archivos compartidos (`packages/shared`, `firestore.rules`, `AGENTS.md`, `packag
 - **Allowlist**: `apps/web/src/app/(public)/estilo/**`, `apps/web/src/components/brand/**`, `docs/evidence/T-07-estilo-*`.
 - **Contratos**: tema kuadrAI, `docs/design-system.md`, skill `marca-kuadrai`, reglas de Astryx en `AGENTS.md`.
 - **Aceptación**: build OK, sin colores en duro fuera de tokens, capturas claro/oscuro en `docs/evidence/`.
+
+
+## Oleada W2 (en curso, sobre emuladores)
+
+**Contratos del líder**: ports `PaymentProvider`, `SiiConnector`, `OpenFinanceProvider` (`packages/shared/src/ports`); tablas `retencion`, `feriados`, `plazos` (`packages/shared/src/config`); paquete `@kuadrai/integrations` (una carpeta por adaptador); en web: `firestoreAdmin()`, `obtenerSealer()` / `pepperBlindIndex()` / `pepperTokens()` (`lib/crypto/sealer.ts`), `registrarEnTransaccion` / `registrarAuditoria` (`lib/audit/registrar.ts`), navegación de `(app)`.
+
+**Convenciones para todas**: cada página, Server Action y route handler llama `requerirSesion()` (DAL); entradas con Zod; escribe solo el servidor con `firestoreAdmin()` en **transacción** junto a su evento de auditoría; PII sellada con `obtenerSealer().seal(x, aadPara(uid, "coleccion/id"))`; colecciones desde `COLLECTIONS`; UI con Astryx en español de Chile; montos enteros CLP con `formatearClp`.
+
+### T-08/09 SII mock + documentos
+- **Objetivo**: `MockSiiAdapter` (determinista, latencia y errores simulados), `RcvArchivoAdapter` (CSV subido por el usuario, columnas marcadas como no verificadas, sin XXE ni inyección CSV), `ProveedorAdapter` esqueleto con `TODO(legal)`; acción "Sincronizar (mock)" que guarda en `taxDocuments`/`obligations`; listado con filtros (tipo, dirección, fecha, estado de pago) y deudas/vencimientos.
+- **Allowlist**: `packages/integrations/src/sii/**`, `apps/web/src/app/(app)/documentos/**`, `apps/web/src/lib/data/documentos/**`.
+- **Aceptación**: tests del mock y del parser (incluye filas maliciosas), página con datos del seed, auditoría de la sincronización.
+
+### T-10a/b Payku PayIn + webhook
+- **Objetivo**: `PaykuAdapter` (solo `POST /api/transaction` y `GET /api/transaction/{id}`, Bearer público, timeout, `status: failed` con HTTP 200, `amount` string → entero) y `MockPaymentAdapter`; elegir por entorno (sin token → mock); crear cobro desde la UI (email del pagador sellado), mostrar link; webhook `/api/webhooks/payku` idempotente que **reconsulta** y usa `verificarPago` antes de marcar pagado, todo en transacción con auditoría.
+- **Allowlist**: `packages/integrations/src/payku/**`, `apps/web/src/app/(app)/cobros/**`, `apps/web/src/app/api/webhooks/payku/**`, `apps/web/src/lib/data/cobros/**`.
+- **Aceptación**: tests del adapter con `fetch` simulado (endpoints prohibidos imposibles), del webhook (repetido, monto distinto, referencia distinta, estado no success) y del flujo con mock.
+
+### T-16/17 acuerdos y registro de servicio
+- **Objetivo**: crear acuerdo freelancer ↔ cliente (tarifa por hora/día/proyecto, período, días hábiles, medio día, horas extra, `clienteRetiene` desde la contraparte) y registrar días/horas/hitos desde el celular, con reglas: dentro del período, hábiles según tabla de feriados, medio día solo si se permite, sin solapes incompatibles; cada cambio a auditoría; aviso discreto de posible relación laboral.
+- **Allowlist**: `apps/web/src/app/(app)/honorarios/**`, `apps/web/src/lib/data/honorarios/**`.
+- **Aceptación**: reglas puras con tests (feriados, fines de semana, medio día, solapes), UI móvil usable, datos del seed visibles.
+
+### T-40e consentimiento de finanzas abiertas
+- **Objetivo**: `MockOpenFinanceAdapter` (solo lectura, exige consentimiento vigente con alcance); flujo de consentimiento NCG 569 sin dark patterns (qué datos, para qué, cuánto tiempo, nada premarcado, "no" igual de visible); panel de consentimientos con estado; revocar en un clic corta acceso y borra lo traído; aviso "listo para el SFA (julio 2027), sandbox de la CMF".
+- **Allowlist**: `packages/integrations/src/open-finance/**`, `apps/web/src/app/(app)/finanzas-abiertas/**`, `apps/web/src/lib/data/finanzas-abiertas/**`.
+- **Aceptación**: tests del adapter (sin consentimiento, expirado, revocado, alcance) y de la lógica de vigencia; panel funcionando con el seed.
 
 ## Decisiones y desvíos
 

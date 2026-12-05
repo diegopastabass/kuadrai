@@ -9,6 +9,8 @@ export const COLLECTIONS = {
   runs: "runs",
   approvals: "approvals",
   audit: "audit",
+  /** Cabeza de la cadena de auditoría por usuario { hash, n }: detecta truncamiento (auditoría T-06). */
+  auditHeads: "auditHeads",
   // Contrapartes y SII
   counterparties: "counterparties",
   taxDocuments: "taxDocuments",
@@ -66,4 +68,4 @@ export const OWNER_READ_COLLECTIONS = [
 ] as const;
 
 /** Colecciones sin ninguna lectura desde el cliente (solo servidor). */
-export const SERVER_ONLY_COLLECTIONS = [COLLECTIONS.confirmations] as const;
+export const SERVER_ONLY_COLLECTIONS = [COLLECTIONS.confirmations, COLLECTIONS.auditHeads] as const;

@@ -1,0 +1,25 @@
+import Link from "next/link";
+import { Stack } from "@astryxdesign/core/Stack";
+
+/** Áreas de la app (una por tarea de W2). Agregar aquí cada área nueva (archivo del líder). */
+const AREAS = [
+  { href: "/dashboard", etiqueta: "Inicio" },
+  { href: "/documentos", etiqueta: "Documentos SII" },
+  { href: "/cobros", etiqueta: "Cobros" },
+  { href: "/honorarios", etiqueta: "Honorarios" },
+  { href: "/finanzas-abiertas", etiqueta: "Finanzas abiertas" },
+] as const;
+
+export function NavegacionApp() {
+  return (
+    <nav aria-label="Secciones de kuadrAI">
+      <Stack as="ul" direction="horizontal" gap={4} padding={4} wrap="wrap">
+        {AREAS.map((a) => (
+          <li key={a.href}>
+            <Link href={a.href}>{a.etiqueta}</Link>
+          </li>
+        ))}
+      </Stack>
+    </nav>
+  );
+}

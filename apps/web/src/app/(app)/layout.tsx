@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { Stack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { requerirSesion } from "@/lib/auth/session";
+import { NavegacionApp } from "./navegacion";
 
 /**
  * Layout de la app protegida. Es **UX, no frontera de seguridad**: evita
@@ -30,5 +31,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 async function GuardiaSesion({ children }: { children: React.ReactNode }) {
   // Sin argumento: `next` sale de la ruta que dejó el proxy.
   await requerirSesion();
-  return children;
+  return (
+    <>
+      <NavegacionApp />
+      {children}
+    </>
+  );
 }

@@ -9,8 +9,5 @@ export const CLAVE_DEMO_EMULADOR = "kuadrai-demo";
 /** Dominio reservado (.test, RFC 2606): ningún correo del seed es real. */
 export const DOMINIO_DEMO = "demo.kuadrai.test";
 
-/** Pepper de blind index (≥ 32 bytes, exigido por `blindIndex` de `@kuadrai/crypto`). Solo emuladores. */
-export const PEPPER_BLIND_INDEX_DEMO = "kuadrai/seed/pepper-blind-index/solo-emuladores/v1";
-
-/** Pepper de tokens de un solo uso (`hmacHex`), distinto del de blind index. Solo emuladores. */
-export const PEPPER_TOKENS_DEMO = "kuadrai/seed/pepper-tokens/solo-emuladores/v1";
+/** Peppers de demo: viven en @kuadrai/crypto/testing para que seed y app calcen. Solo emuladores. */
+export { PEPPER_BLIND_INDEX_DEMO, PEPPER_TOKENS_DEMO } from "@kuadrai/crypto/testing";
