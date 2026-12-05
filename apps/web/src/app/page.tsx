@@ -1,9 +1,20 @@
+import { Heading } from "@astryxdesign/core/Heading";
+import { Stack } from "@astryxdesign/core/Stack";
+import { Text } from "@astryxdesign/core/Text";
+
 export default function Home() {
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-3 p-8">
-      <h1 className="text-4xl font-extrabold tracking-tight">kuadrAI</h1>
-      <p className="text-lg">Tu plata, cuadrada al toque.</p>
-      <p className="text-sm opacity-70">Fase 0 · hello world</p>
-    </main>
+    <Stack as="main" gap={4} padding={8} hAlign="center" vAlign="center" minHeight="100dvh">
+      <picture>
+        <source srcSet="/brand/kuadrai-logo-concept1-horizontal-reversed.svg" media="(prefers-color-scheme: dark)" />
+        <img src="/brand/kuadrai-logo-concept1-horizontal-full-color.svg" alt="kuadrAI" width={280} height={80} />
+      </picture>
+      <Heading level={1} justify="center">
+        Tu plata, cuadrada al toque.
+      </Heading>
+      <Text color="secondary" justify="center">
+        Cobros, boletas y conciliación para pymes y freelancers en Chile.
+      </Text>
+    </Stack>
   );
 }

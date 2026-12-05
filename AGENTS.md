@@ -97,6 +97,50 @@ Avanza sin preguntar en todo lo reversible (código, commits con verify verde, d
 - **Prohibido**: secretos con `NEXT_PUBLIC_`, `dangerouslySetInnerHTML`, leer o escribir `.env*` desde agentes, dependencias sin justificar en el commit.
 - Datos de demo **100 % sintéticos** (RUT válidos pero ficticios).
 
+## Astryx (sistema de componentes, ADR-0006)
+
+Reglas propias de kuadrAI encima de la guía de Astryx:
+- La paleta y las tipografías viven en el tema `apps/web/src/themes/kuadrai/kuadraiTheme.ts` (Gruvbox · Aqua de `brand/tokens.css`). **Nunca** colores sueltos ni overrides de `:root`. Tras editar el tema: `pnpm exec astryx theme build src/themes/kuadrai/kuadraiTheme.ts` (desde `apps/web`).
+- Montos, RUT, folios y cuentas: clase `k-num` o `<Text hasTabularNumbers>` con la fuente de código (JetBrains Mono).
+- Estados siempre con ícono o etiqueta. Texto de cuerpo en `text-primary`; el aqua (`accent`) solo en botones, íconos y texto grande.
+- Detalle y mapeo de tokens: `docs/design-system.md`.
+
+Guía generada por `astryx init` (comandos desde `apps/web`):
+
+<!-- ASTRYX:START -->
+Astryx v0.7.19 · 174 components
+CLI: run every command as `pnpm exec astryx <cmd>` (shown below as `astryx ...`).
+
+SETUP (once, in app entry e.g. main.tsx) — without these, components render unstyled:
+  import "@astryxdesign/core/reset.css";
+  import "@astryxdesign/core/astryx.css";
+
+WORKFLOW — start every page from a template, never from scratch:
+1. `astryx build "<idea>"` — names the template to scaffold from and the parts it lacks.
+2. `astryx template <name> <path>` — scaffold it; keep its frame, gap and padding; replace the content.
+3. `astryx component <Name>` to read props before using one; `astryx template <Block>` prints a block example to read for a part it lacks. Astryx names differ from other libraries: buttons, badges, tokens and tabs take their text in `label` (Text, Heading and Link take children), booleans start with `is` or `has` (`isOpen`, `isDisabled`), and every input takes `value` and `onChange`.
+Changing an existing page? Keep it: skip step 2 and add components inside its sections; read a block example when it helps.
+Before you deliver a build, run `astryx doctor --built <dir>`; don't deliver it if it fails.
+When asked to share a page as one file, run `astryx experimental export <page.tsx>`: the file opens anywhere and its controls work; `--reverse` gets the source back.
+
+RULES:
+- No <div> — components handle all layout and spacing.
+- Read `astryx docs layout` before changing a template's frame.
+- Dense data = rows (Table, List/Item), not Card-wrapped lists. Badge = counts only.
+- Style with component props first, then Tailwind utilities backed by tokens. No raw hex/px.
+- Palettes and custom colors go through the theme, never :root overrides; so does a denser or roomier app, never gap and padding changes page by page. A change to one kind of part (the sidebar, its selected item, the gaps in a form) is a theme change too, not props on one page. Run `astryx theme add <slug>` to import; in code, extend an imported theme to customize it; `theme eject <slug>` only forks source. See `astryx docs theme`.
+- SELF-CHECK: re-read the file; replace any style={{…}}, raw <div>/<span>, imported .css/@apply, or hardcoded/arbitrary value (bg-[#fff], p-[13px]) with the component or a token-backed utility.
+
+`astryx help` lists every command. Key ones beyond the workflow:
+  search "<query>"   find any component / hook / doc / template
+  discover <words>   integrations you could add
+  docs <topic>       getting-started, principles, tokens, theme … (`astryx docs` lists all)
+  docs cli           commands and API reference
+  docs authoring     build an integration package, and every field it holds
+  upgrade --from <old version> --apply   run after a dependency bump
+To remove this block, run `astryx init --remove-agents`, which removes it from the agent files at the project root and in the folder you run it in; from any other file it leaves, delete everything from ASTRYX:START to ASTRYX:END.
+<!-- ASTRYX:END -->
+
 ## Definition of Done
 
 Funciona con datos del seed · tests de su lógica crítica · lint/typecheck/CI verdes · respeta el sistema de diseño · sin datos personales en logs · `pnpm verify` verde · evidencia en `docs/evidence/` · `PROGRESS.md` actualizado.
