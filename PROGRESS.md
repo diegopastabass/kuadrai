@@ -11,7 +11,14 @@
 | 2026-12-05 18:59 | T-01 | ee3dae3 | CI (verify + build, gitleaks, Semgrep, audit), pre-commit gitleaks, Dependabot | `pnpm audit`: 0 vulnerabilidades |
 | 2026-12-05 19:00 | T-02 | e0114ea | `AGENTS.md`, `CLAUDE.md`, `.kiro/steering`, `docs/payku.md`, `docs/tributario-cl.md`, `docs/open-finance.md` | — |
 | 2026-12-05 19:04 | T-03 | 15d1d83 | 8 subagentes, skills mover-plata-cl / payku-integracion / tributario-cl, settings con hooks (guard + lint) | 12 casos del hook guard en verde |
-| 2026-12-05 19:08 | T-01 | (este) | Fix CI: verify en Node 24 (rules-unit-testing 6 exige ≥ 24.12), build en Node 22; actions v5. Java 21 instalado en local | Tests de reglas 5/5 en local |
+| 2026-12-05 19:08 | T-01 | 440f2c6 | Fix CI: verify en Node 24 (rules-unit-testing 6 exige ≥ 24.12), build en Node 22; actions v5. Java 21 instalado en local | Tests de reglas 5/5 en local |
+| 2026-12-05 19:10 | T-02 | 924490e | ADR-0007 costo mínimo con la prueba gratuita de GCP | — |
+| 2026-12-05 19:15 | T-00 | 3c944a3 | `docs/setup-gcp.md`: guía para el integrante que toma la cuenta GCP | — |
+| 2026-12-05 19:20 | T-04 (contrato) | 6b31bbb | Contratos Zod del dominio y nombres de colecciones en `packages/shared` | tests de esquemas |
+| 2026-12-05 19:22 | T-04 (contrato) | 4822224 | Reglas de lectura por dueño para las 20 colecciones del dominio | 90 tests de reglas |
+| 2026-12-05 19:30 | T-04 (contrato) | b3741e8 | Correcciones del security-auditor (PII sellada, montos enteros, url https) | auditor OK, CI verde |
+| 2026-12-05 19:45 | T-07 (contrato) | d645e52 | Astryx 0.7.19 con tema kuadrAI (Gruvbox · Aqua), ADR-0006, `docs/design-system.md` | `docs/evidence/T-07-portada-*.jpg` |
+| 2026-12-05 19:55 | W1 (contrato) | (este) | Paquete `@kuadrai/seed`, contrato `FieldSealer`/`KeyWrapper` en crypto, deps de auth en web (firebase, firebase-admin, server-only), fichas W1 | `pnpm verify` verde |
 
 ## Estado de la Fase 0
 
@@ -23,6 +30,35 @@
 - [x] T-03 subagentes, skills propias y `.claude/settings.json`
 - [ ] **Pendiente, asignado a otro integrante**: cuenta GCP con prueba gratuita + proyecto Firebase en Blaze + backend de App Hosting (guía en `docs/setup-gcp.md`). → deploy del hello world (criterio de salida de F0). Mientras tanto se avanza con W1 sobre emuladores
 - [x] Java 21 en local (tests de reglas 5/5)
+
+
+## Oleada W1 (en curso, sobre emuladores)
+
+Archivos compartidos (`packages/shared`, `firestore.rules`, `AGENTS.md`, `package.json`, `pnpm-lock.yaml`, `next.config.ts`, `layout.tsx`, `globals.css`) **solo los edita el líder**. Ningún subagente hace commit, push ni `pnpm add`.
+
+### T-06 crypto/KMS — envelope + blind index + auditoría encadenada
+- **Objetivo**: `seal/open` AES-256-GCM con DEK por registro envuelta por un `KeyWrapper`; `LocalKeyWrapper` (KEK de prueba, solo emuladores/tests); `blindIndex(valor, pepper)` HMAC-SHA256 hex; auditoría con hash encadenado (`hashEvento`, `verificarCadena`) sobre `AuditEvent`.
+- **Allowlist**: `packages/crypto/src/**` excepto `sealer.ts` (contrato fijo).
+- **Contratos**: `FieldSealer`, `KeyWrapper`, `aadPara` (`packages/crypto/src/sealer.ts`); `SealedBox`, `AuditEvent` (`packages/shared`).
+- **Aceptación**: tests de round-trip, AAD distinta falla, tag/ct alterado falla, `kmsKeyVersion` guardada, DEK nunca en el box; la cadena de auditoría detecta alteración. Sin dependencias nuevas.
+
+### T-04 seed sintético
+- **Objetivo**: datos deterministas basados en `docs/problematica.md` (Camila, Rodrigo, Paula y freelancers), válidos contra los esquemas de `packages/shared`, con PII sellada vía un `FieldSealer` inyectado; carga en los emuladores de Auth (usuarios con custom claims de rol) y Firestore.
+- **Allowlist**: `packages/seed/src/**`.
+- **Contratos**: esquemas de `packages/shared`, `FieldSealer`/`aadPara` de `@kuadrai/crypto`.
+- **Aceptación**: generador puro con tests (todo valida con Zod, RUT válidos y sintéticos, montos enteros, cero PII en claro); el CLI se niega a correr si no apunta a emuladores (`FIRESTORE_EMULATOR_HOST` y `FIREBASE_AUTH_EMULATOR_HOST`) o si el proyecto no empieza con `demo-`.
+
+### T-05 auth y sesión
+- **Objetivo**: login (email/contraseña contra el emulador de Auth; Google preparado), `POST/DELETE /api/session` (ID token → session cookie HttpOnly, Secure, SameSite=Lax, 5 días; logout con `revokeRefreshTokens`), `src/proxy.ts` que exige sesión en `(app)/*`, `/dashboard` protegido mínimo con el rol del usuario.
+- **Allowlist**: `apps/web/src/proxy.ts`, `apps/web/src/lib/firebase/**`, `apps/web/src/lib/auth/**`, `apps/web/src/app/api/session/**`, `apps/web/src/app/(public)/login/**`, `apps/web/src/app/(app)/**`.
+- **Contratos**: `RolSchema`; colección `users`; deps `firebase`, `firebase-admin`, `server-only` ya instaladas.
+- **Aceptación**: tests unitarios de la lógica de sesión (cookie, verificación, roles); `/dashboard` sin cookie redirige a `/login`; sin leer `.env*` (config demo para emuladores). La CSP con nonce queda para una tarea posterior del líder.
+
+### T-07 página de estilo
+- **Objetivo**: `/estilo` con logo, paleta y tokens (claro/oscuro), tipografías, escala, colores de estado y componentes Astryx (botones, inputs, tarjetas, badges, tablas con `.k-num`), cumpliendo WCAG 2.1 AA.
+- **Allowlist**: `apps/web/src/app/(public)/estilo/**`, `apps/web/src/components/brand/**`, `docs/evidence/T-07-estilo-*`.
+- **Contratos**: tema kuadrAI, `docs/design-system.md`, skill `marca-kuadrai`, reglas de Astryx en `AGENTS.md`.
+- **Aceptación**: build OK, sin colores en duro fuera de tokens, capturas claro/oscuro en `docs/evidence/`.
 
 ## Decisiones y desvíos
 
