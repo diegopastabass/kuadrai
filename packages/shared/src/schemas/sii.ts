@@ -14,6 +14,13 @@ export const UserProfileSchema = z.object({
   rutSealed: SealedBoxSchema.optional(),
   rutIndex: BlindIndexSchema.optional(),
   creadoEn: z.number().int(),
+  /** Aceptación del aviso de privacidad al registrarse (T-55): versión del texto y cuándo. */
+  privacidad: z
+    .object({
+      version: z.string().min(1).max(32),
+      aceptadaEn: z.number().int(),
+    })
+    .optional(),
 });
 export type UserProfile = z.infer<typeof UserProfileSchema>;
 

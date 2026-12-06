@@ -133,6 +133,7 @@ Los registros de auditoría de **lectura de datos** de Secret Manager vienen apa
 
 La bandera `KUADRAI_DEMO=1` de `apphosting.yaml` (valor exacto `"1"`) activa el **modo demo en la nube** (T-53, `demoNubePermitida` en `lib/data/cobros/politica.ts`). Solo vale dentro de la plataforma y con Payku lejos de producción: con `PAYKU_ENV=production` o `PAYKU_PERMITIR_PRODUCCION=true` queda apagado. Sin la bandera, todo lo de abajo falla cerrado como antes.
 
+- Registro de perfiles (T-55): **cerrado** en la nube salvo `KUADRAI_REGISTRO_ABIERTO=1`, que no está en `apphosting.yaml`. Antes de abrirlo hace falta el aviso de privacidad. Ver `docs/registro-frontend.md`.
 - SII: `MockSiiAdapter` (por defecto).
 - Finanzas abiertas: mock con cartola sintética, habilitado por `KUADRAI_DEMO=1`.
 - Cobros (PayIn): depende de si cargaste los tokens de Payku (paso 2.2).

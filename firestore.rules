@@ -14,6 +14,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Unicidad del RUT al registrarse (T-55): ni leer ni listar (sería un oráculo de
+    // RUT registrados) ni escribir. Solo el servidor, en la transacción de crearPerfil.
+    match /rutRegistrados/{rutIndex} {
+      allow read, write: if false;
+    }
+
     match /runs/{runId} {
       allow read: if isOwner(resource.data.ownerUid);
       allow write: if false;

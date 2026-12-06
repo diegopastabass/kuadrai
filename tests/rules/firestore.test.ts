@@ -38,6 +38,20 @@ describe("users", () => {
   });
 });
 
+describe("rutRegistrados (T-55)", () => {
+  it("nadie lee, lista ni crea registros de RUT, ni siquiera el uid dueño del registro", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `rutRegistrados/${"a".repeat(64)}`), { uid: "ana", creadoEn: 1 });
+    });
+    const db = env.authenticatedContext("ana").firestore();
+    await assertFails(getDoc(doc(db, `rutRegistrados/${"a".repeat(64)}`)));
+    await assertFails(getDocs(query(collection(db, "rutRegistrados"), where("uid", "==", "ana"))));
+    await assertFails(setDoc(doc(db, `rutRegistrados/${"b".repeat(64)}`), { uid: "ana", creadoEn: 1 }));
+    await assertFails(setDoc(doc(db, `rutRegistrados/${"a".repeat(64)}`), { uid: "ana", creadoEn: 2 }));
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), `rutRegistrados/${"a".repeat(64)}`)));
+  });
+});
+
 describe("runs/steps", () => {
   it("el dueño lee los pasos; otro no", async () => {
     await assertSucceeds(getDoc(doc(env.authenticatedContext("ana").firestore(), "runs/r1/steps/1")));

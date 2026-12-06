@@ -6,6 +6,8 @@
 export const COLLECTIONS = {
   // Infraestructura (documento de stack)
   users: "users",
+  /** RUT tomado por un uid, rutRegistrados/{rutIndex} = { uid, creadoEn } (T-55): unicidad del RUT al registrarse, solo servidor. */
+  rutRegistrados: "rutRegistrados",
   runs: "runs",
   approvals: "approvals",
   audit: "audit",
@@ -109,4 +111,5 @@ export const SERVER_ONLY_COLLECTIONS = [
   COLLECTIONS.waEventos,
   COLLECTIONS.waPropuestas,
   COLLECTIONS.expenseRules,
+  COLLECTIONS.rutRegistrados,
 ] as const;
