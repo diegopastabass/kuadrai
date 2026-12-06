@@ -1,7 +1,8 @@
 /**
  * Selección del proveedor de cobros del servidor (`proveedor.ts`): el mock solo
- * existe en modo emulador y fuera de producción; con token, Payku; sin token y
- * sin demo, falla cerrado. Sin red: con token solo se construye el adapter.
+ * existe en modo emulador y fuera de producción, o en la nube con KUADRAI_DEMO=1
+ * y sin token (T-53); con token, Payku; sin token y sin demo, falla cerrado.
+ * Sin red: con token solo se construye el adapter.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ErrorPago, MockPaymentAdapter } from "@kuadrai/integrations/payku";
@@ -21,6 +22,7 @@ function entornoEmulador() {
   vi.stubEnv("PAYKU_PUBLIC_TOKEN", "");
   vi.stubEnv("PAYKU_ENV", "development");
   vi.stubEnv("PAYKU_PERMITIR_PRODUCCION", "");
+  vi.stubEnv("KUADRAI_DEMO", "");
 }
 
 function entornoProduccion() {
@@ -98,5 +100,54 @@ describe("proveedor de cobros", () => {
 
   it("solo se simulan pagos de cobros que siguen esperando", () => {
     expect([...ESTADOS_COBRO_SIMULABLES]).toEqual(["enviado", "pendiente"]);
+  });
+});
+
+/** App Hosting con el modo demo (T-53): plataforma, build de producción, sin emuladores. */
+function entornoNubeDemo() {
+  entornoProduccion();
+  vi.stubEnv("K_SERVICE", "kuadrai-web");
+  vi.stubEnv("KUADRAI_DEMO", "1");
+}
+
+describe("proveedor de cobros en la nube (T-53)", () => {
+  it("con KUADRAI_DEMO=1 y sin token: mock y Simular pago", () => {
+    entornoNubeDemo();
+    expect(obtenerProveedor().nombre).toBe("mock");
+    expect(proveedorEsMock()).toBe(true);
+    expect(proveedorMock()).toBeInstanceOf(MockPaymentAdapter);
+  });
+
+  it("con KUADRAI_DEMO=1 y token sandbox: Payku sandbox real, sin Simular pago", () => {
+    entornoNubeDemo();
+    vi.stubEnv("PAYKU_PUBLIC_TOKEN", "tkpu-ficticio");
+    expect(obtenerProveedor().nombre).toBe("payku");
+    expect(proveedorEsMock()).toBe(false);
+    expect(proveedorMock()).toBeNull();
+  });
+
+  it.each(["", "true", " 1"])("con KUADRAI_DEMO=%j falla cerrado y no hay mock", (valor) => {
+    entornoNubeDemo();
+    vi.stubEnv("KUADRAI_DEMO", valor);
+    expect(() => obtenerProveedor()).toThrow(ErrorPago);
+    expect(proveedorEsMock()).toBe(false);
+    expect(proveedorMock()).toBeNull();
+  });
+
+  it("con Payku en producción no hay mock aunque esté la bandera", () => {
+    entornoNubeDemo();
+    vi.stubEnv("PAYKU_PERMITIR_PRODUCCION", "true");
+    expect(proveedorMock()).toBeNull();
+    expect(() => obtenerProveedor()).toThrow(ErrorPago);
+    vi.stubEnv("PAYKU_PERMITIR_PRODUCCION", "");
+    vi.stubEnv("PAYKU_ENV", "production");
+    expect(proveedorMock()).toBeNull();
+    expect(() => obtenerProveedor()).toThrow(ErrorPago);
+  });
+
+  it("tras reiniciar (almacén vacío), consultar un cobro mock falla con no_encontrado: nunca dice pagado", async () => {
+    entornoNubeDemo();
+    await expect(obtenerProveedor().consultarCobro("mock_KUA-ABCDEF")).rejects.toMatchObject({ codigo: "no_encontrado" });
+    expect(() => proveedorMock()!.simularPago("mock_KUA-ABCDEF", "success")).toThrow(ErrorPago);
   });
 });

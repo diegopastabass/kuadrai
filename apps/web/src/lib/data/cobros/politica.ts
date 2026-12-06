@@ -1,6 +1,6 @@
 /**
  * Reglas puras de cobros (sin SDK ni Next), testeadas en `politica.test.ts`:
- * cuándo se permite el proveedor mock, la firma por cobro del webhook, el
+ * cuándo se permite el proveedor mock (emulador o modo demo en la nube), la firma por cobro del webhook, el
  * enfriamiento de reconsultas y el límite de cobros por hora.
  */
 import { firmasIguales, hmacHex } from "@kuadrai/crypto";
@@ -24,6 +24,37 @@ export function pagosDemoPermitidos(env: VariablesEntorno): boolean {
   if (!emulador || enPlataforma(env)) return false;
   if (env.KUADRAI_PAGOS_DEMO === "true") return env.NODE_ENV !== "production";
   return true;
+}
+
+/**
+ * Modo demo en la nube (T-53): en la plataforma (App Hosting / Cloud Run) SOLO con
+ * la bandera explícita `KUADRAI_DEMO === "1"` (exacto, como finanzas abiertas) y
+ * con Payku lejos de producción (`PAYKU_ENV` distinto de `production` y sin
+ * `PAYKU_PERMITIR_PRODUCCION=true`). Fuera de la plataforma siempre es `false`:
+ * ahí manda `pagosDemoPermitidos` (emulador).
+ *
+ * No reemplaza a `pagosDemoPermitidos`: cada uso decide si acepta la nube
+ * (`mockDePagosPermitido`, simulador de WhatsApp). Lo que sigue siendo solo
+ * emulador (p. ej. la espera de cuenta nueva configurable de la wallet o el
+ * webhook público de WhatsApp con el secreto de demo) NO lo usa.
+ */
+export function demoNubePermitida(env: VariablesEntorno): boolean {
+  if (!enPlataforma(env) || env.KUADRAI_DEMO !== "1") return false;
+  if ((env.PAYKU_ENV ?? "").trim().toLowerCase() === "production") return false;
+  if ((env.PAYKU_PERMITIR_PRODUCCION ?? "").trim().toLowerCase() === "true") return false;
+  return true;
+}
+
+/**
+ * ¿Se permite el proveedor mock de COBROS (PayIn) y, con él, "Simular pago
+ * (demo)"? En el emulador, como siempre; en la nube, solo en modo demo y SIN
+ * `PAYKU_PUBLIC_TOKEN`: con los tokens sandbox configurados se usa Payku sandbox
+ * real y no hay mock. Solo para `cobros/proveedor.ts`. El PayOut usa
+ * `pagosDemoPermitidos` A PROPÓSITO (payments-risk T-53): no lo cambies a esta.
+ */
+export function mockDePagosPermitido(env: VariablesEntorno): boolean {
+  if (pagosDemoPermitidos(env)) return true;
+  return demoNubePermitida(env) && !env.PAYKU_PUBLIC_TOKEN?.trim();
 }
 
 /** Ids de documento que generamos (Firestore auto-id) o del seed. */

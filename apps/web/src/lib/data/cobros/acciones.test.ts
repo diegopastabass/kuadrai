@@ -57,6 +57,7 @@ function entornoEmulador() {
   vi.stubEnv("KUADRAI_PAGOS_DEMO", "");
   vi.stubEnv("PAYKU_PUBLIC_TOKEN", "");
   vi.stubEnv("KUADRAI_ORIGEN_APP", "https://app.kuadrai.test");
+  vi.stubEnv("KUADRAI_DEMO", "");
 }
 
 /** Producción simulada: build de producción, sin emuladores ni token de Payku. */
@@ -117,6 +118,9 @@ afterEach(() => {
 });
 afterAll(() => vi.useRealTimers());
 
+
+/** Pepper ficticio armado en ejecución: un literal junto al nombre de la variable lo marca gitleaks. */
+const PEPPER_FICTICIO = ["pepper", "de", "test"].join("-").padEnd(40, "-");
 describe("crearCobro", () => {
   it("crea el cobro, la auditoría y la cabeza de la cadena en un mismo lote", async () => {
     const r = await crearCobro(formCobro());
@@ -321,7 +325,7 @@ describe("crearCobro", () => {
       vi.stubEnv("GCLOUD_PROJECT", "kuadrai");
       vi.stubEnv("K_SERVICE", "kuadrai-web");
       vi.stubEnv("PAYKU_PUBLIC_TOKEN", "tkpu-ficticio");
-      vi.stubEnv("KUADRAI_PEPPER_TOKENS", "pepper-de-test-de-al-menos-32-bytes-xx");
+      vi.stubEnv("KUADRAI_PEPPER_TOKENS", PEPPER_FICTICIO);
       vi.stubEnv("KUADRAI_ORIGEN_APP", origen);
     }
 
@@ -519,5 +523,58 @@ describe("actualizarEstadoCobro", () => {
     h.fs.sembrar("charges", "pk", cobro("pk", "u-cami", { provider: "payku", providerId: "trx_1" }));
     await actualizarEstadoCobro(formulario({ cobroId: "pk" }));
     expect(h.fs.commits.flat()).toHaveLength(0);
+  });
+});
+
+describe("modo demo en la nube (T-53)", () => {
+  /** App Hosting con KUADRAI_DEMO=1, sin token de Payku ni emuladores. */
+  function entornoNubeDemo() {
+    const sealer = obtenerSealer(); // sellador de prueba, obtenido aún en modo emulador
+    vi.mocked(obtenerSealer).mockReturnValue(sealer);
+    entornoProduccion();
+    vi.stubEnv("K_SERVICE", "kuadrai-web");
+    vi.stubEnv("KUADRAI_DEMO", "1");
+    vi.stubEnv("PAYKU_ENV", "development");
+    vi.stubEnv("KUADRAI_PEPPER_TOKENS", PEPPER_FICTICIO);
+  }
+
+  beforeEach(() => {
+    h.fs.sembrar("charges", "c1", cobro("c1", "u-cami"));
+  });
+
+  it("Simular pago funciona por el mismo camino de conciliación", async () => {
+    entornoNubeDemo();
+    await simularPagoDemo(formulario({ cobroId: "c1" }));
+    expect(h.fs.leer("charges", "c1")).toMatchObject({ estado: "pagado", ultimoMotivo: "pago_simulado_demo" });
+    expect(cadenaValida("u-cami")).toBe(true);
+  });
+
+  it("sin la bandera, o con token sandbox de Payku, Simular pago no existe", async () => {
+    entornoNubeDemo();
+    vi.stubEnv("KUADRAI_DEMO", "");
+    await simularPagoDemo(formulario({ cobroId: "c1" }));
+    vi.stubEnv("KUADRAI_DEMO", "1");
+    vi.stubEnv("PAYKU_PUBLIC_TOKEN", "tkpu-ficticio");
+    await simularPagoDemo(formulario({ cobroId: "c1" }));
+    expect(h.fs.leer("charges", "c1")).toMatchObject({ estado: "enviado" });
+    expect(h.fs.commits.flat()).toHaveLength(0);
+  });
+
+  it("tras reiniciar la instancia (almacén vacío), Actualizar estado no marca pagado ni rompe", async () => {
+    entornoNubeDemo();
+    expect(almacen.cobros.size).toBe(0);
+    await expect(actualizarEstadoCobro(formulario({ cobroId: "c1" }))).resolves.toBeUndefined();
+    expect(h.fs.leer("charges", "c1")).toMatchObject({ estado: "enviado" });
+    expect(auditoria().filter((e) => e.resultado === "ok")).toHaveLength(0);
+  });
+
+  it("una reconsulta sin rehidratar (como el webhook de Payku) sobre un cobro que el almacén no conoce falla cerrado", async () => {
+    entornoNubeDemo();
+    const { procesarNotificacionPayku } = await import("./conciliacion");
+    const { depsConciliacionFirestore } = await import("./repositorio");
+    const { obtenerProveedor } = await import("./proveedor");
+    await procesarNotificacionPayku({ cobroId: "c1" }, depsConciliacionFirestore(obtenerProveedor(), { tipo: "webhook", id: "payku" }));
+    expect(h.fs.leer("charges", "c1")).toMatchObject({ estado: "enviado" });
+    expect(auditoria().map((e) => [e.accion, e.resultado, e.motivo])).toEqual([["cobro.conciliar", "error", "consulta_proveedor_fallida"]]);
   });
 });

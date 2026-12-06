@@ -54,8 +54,8 @@ function camposDeFormulario(formData: FormData): Record<string, FormDataEntryVal
 }
 
 /**
- * SOLO con el proveedor mock y la demo permitida (emuladores, o
- * `KUADRAI_PAGOS_DEMO=true` fuera de producción): simula que el cliente pagó en
+ * SOLO con el proveedor mock y la demo permitida (`mockDePagosPermitido`: emulador,
+ * o demo en la nube con `KUADRAI_DEMO=1` y sin `PAYKU_PUBLIC_TOKEN`): simula que el cliente pagó en
  * el checkout y pasa por el MISMO camino de conciliación que el webhook
  * (`procesarNotificacionPayku`: reconsulta + `verificarPago` + transacción),
  * que audita con el motivo `pago_simulado_demo`.

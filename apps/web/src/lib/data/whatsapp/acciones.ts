@@ -18,9 +18,11 @@
  * El teléfono va sellado y con blind index `tel:v1:`; nunca en claro en Firestore,
  * logs ni auditoría.
  *
- * Simulador (solo emulador): `simularMensajeEntrante` arma un webhook con la forma
- * de Meta, lo firma con el secreto de demo y lo pasa por el MISMO handler que
- * el route `POST /api/whatsapp/webhook`. `listarConversacionDemo` lee el chat.
+ * Simulador (emulador, o modo demo en la nube con `KUADRAI_DEMO=1`, T-53):
+ * `simularMensajeEntrante` arma un webhook con la forma
+ * de Meta, lo firma con el secreto de demo y lo pasa EN PROCESO (no por HTTP) al MISMO handler que
+ * el route `POST /api/whatsapp/webhook`; en la nube ese route no acepta la firma de demo.
+ * `listarConversacionDemo` lee el chat.
  *
  * Alertas: `revisarAlertaWhatsApp` marca revisada o descarta una alerta
  * `whatsapp_sospechoso` (solo cambia su estado; no toca plata ni cuentas).
@@ -284,7 +286,7 @@ export async function estadoVinculacion(): Promise<ResultadoEstadoVinculacion> {
   }
 }
 
-// ---------------------------------------------------------------- Simulador (solo emulador)
+// ---------------------------------------------------------------- Simulador (emulador o demo en la nube)
 
 const EntradaSimuladorSchema = z.union([
   z.strictObject({ texto: z.string().trim().min(1).max(LARGO_MAXIMO_MENSAJE_SIMULADO) }),
@@ -300,7 +302,7 @@ async function conversacion(uid: string): Promise<ResultadoConversacion> {
   }
 }
 
-/** Chat simulado del usuario (entrantes y salientes). Solo en el emulador. */
+/** Chat simulado del usuario (entrantes y salientes). Solo con el canal mock (`whatsappDemoPermitido`). */
 export async function listarConversacionDemo(): Promise<ResultadoConversacion> {
   const { uid } = await requerirSesion(RUTA_WHATSAPP);
   if (!canalMockSeguro()) return error("solo_demo");

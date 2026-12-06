@@ -48,6 +48,7 @@ function entornoEmulador() {
   vi.stubEnv("FIREBASE_APP_HOSTING", "");
   vi.stubEnv("KUADRAI_PAGOS_DEMO", "");
   vi.stubEnv("KUADRAI_WHATSAPP_REAL", "");
+  vi.stubEnv("KUADRAI_DEMO", "");
 }
 
 const cuerpoDe = (texto: string, wamid = "wamid.r-1", desde = TEL) =>
@@ -170,5 +171,38 @@ describe("POST webhook", () => {
     expect(r.status).toBe(200);
     expect(h.fs.commits.filter((c) => c.length > 0)).toHaveLength(0);
     expect(JSON.stringify(errores.mock.calls)).not.toContain(TEL);
+  });
+});
+
+describe("T-53: modo demo en la nube (KUADRAI_DEMO=1)", () => {
+  /** App Hosting con la bandera de demo: el secreto y el verify token de demo son públicos. */
+  function entornoNubeDemo() {
+    obtenerSealer(); // sellador de prueba en caché (sin KMS en tests)
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("FIREBASE_AUTH_EMULATOR_HOST", "");
+    vi.stubEnv("GCLOUD_PROJECT", "kuadrai");
+    vi.stubEnv("K_SERVICE", "kuadrai-web");
+    vi.stubEnv("PAYKU_ENV", "development");
+    vi.stubEnv("KUADRAI_DEMO", "1");
+    vi.stubEnv("KUADRAI_PEPPER_BLIND_INDEX", "pepper-blind-index-de-test-32-bytes-nube");
+    vi.stubEnv("KUADRAI_PEPPER_TOKENS", "pepper-tokens-de-test-de-32-bytes-nube-x");
+  }
+
+  it("POST con firma de demo válida, desde un número vinculado: 200 genérico y no procesa nada", async () => {
+    entornoNubeDemo();
+    await vincular(); // vínculo con el pepper de la nube: si procesara, encontraría al dueño
+    const escriturasAntes = h.fs.commits.filter((c) => c.length > 0).length;
+    const r = await POST(post(cuerpoDe(VENTA, "wamid.nube-1")));
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ recibido: true });
+    expect(h.fs.commits.filter((c) => c.length > 0)).toHaveLength(escriturasAntes);
+    expect(cuenta(COLLECTIONS.waEventos)).toBe(0);
+    expect(cuenta(COLLECTIONS.waPropuestas)).toBe(0);
+    expect(cuenta(COLLECTIONS.waMensajes)).toBe(0);
+  });
+
+  it("GET con el verify token de demo: 403", async () => {
+    entornoNubeDemo();
+    expect((await GET(get({ "hub.mode": "subscribe", "hub.verify_token": VERIFY_TOKEN_DEMO_WHATSAPP, "hub.challenge": "1158201444" }))).status).toBe(403);
   });
 });

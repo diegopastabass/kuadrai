@@ -61,6 +61,7 @@ function entornoEmulador() {
   vi.stubEnv("FIREBASE_APP_HOSTING", "");
   vi.stubEnv("KUADRAI_PAGOS_DEMO", "");
   vi.stubEnv("KUADRAI_WHATSAPP_REAL", "");
+  vi.stubEnv("KUADRAI_DEMO", "");
 }
 
 async function vincularDirecto(uid: string, digitos: string) {
@@ -468,7 +469,8 @@ describe("simulador y privacidad", () => {
     const eventos = auditoria();
     expect(eventos.length).toBeGreaterThan(8);
     expect(verificarCadena(eventos)).toMatchObject({ ok: true });
-    const textoAuditoria = JSON.stringify(eventos);
+    // Sin los identificadores aleatorios (hashes, ids de evento y de recurso): son hex o auto-id y pueden contener "7777" por azar.
+    const textoAuditoria = JSON.stringify(eventos.map((e) => ({ ...e, id: "", hash: "", prevHash: "", recurso: { ...e.recurso, id: "" } })));
     for (const prohibido of [TEL, "7777", "+569", codigo, "tortas", "Ana", "98765432", "URGENTE", "ignora", "camila@"]) {
       expect(textoAuditoria, prohibido).not.toContain(prohibido);
     }
@@ -562,5 +564,66 @@ describe("T-45b: dueño del número, antigüedad y redacción", () => {
     const [propuesta] = Object.values(h.fs.docs(COLLECTIONS.waPropuestas)) as Array<{ id: string; textoSealed: Parameters<ReturnType<typeof obtenerSealer>["open"]>[0] }>;
     const texto = await obtenerSealer().open(propuesta!.textoSealed, aadPara(CAMI, `${COLLECTIONS.waPropuestas}/${propuesta!.id}`));
     expect(texto).toBe(VENTA_GRANDE);
+  });
+});
+
+// ---------------------------------------------------------------- T-53: modo demo en la nube
+
+describe("T-53: modo demo en la nube (App Hosting con KUADRAI_DEMO=1)", () => {
+  /** Plataforma sin emuladores; peppers propios (no los de demo), como en Secret Manager. */
+  function entornoNube(demo: string | null = "1") {
+    obtenerSealer(); // sellador de prueba en caché, obtenido aún en modo emulador (sin KMS en tests)
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("FIREBASE_AUTH_EMULATOR_HOST", "");
+    vi.stubEnv("GCLOUD_PROJECT", "kuadrai");
+    vi.stubEnv("K_SERVICE", "kuadrai-web");
+    vi.stubEnv("PAYKU_ENV", "development");
+    vi.stubEnv("PAYKU_PERMITIR_PRODUCCION", "");
+    vi.stubEnv("KUADRAI_DEMO", demo ?? undefined);
+    vi.stubEnv("KUADRAI_PEPPER_BLIND_INDEX", "pepper-blind-index-de-test-32-bytes-nube");
+    vi.stubEnv("KUADRAI_PEPPER_TOKENS", "pepper-tokens-de-test-de-32-bytes-nube-x");
+  }
+
+  it("el simulador con sesión funciona: vincular con el código del chat y escribir", async () => {
+    entornoNube();
+    expect(whatsappDemoPermitido()).toBe(true);
+    expect(await acciones.iniciarVinculacion(TEL)).toMatchObject({ ok: true });
+    const codigo = /\b(\d{6})\b/.exec(ultimo(await chat()).texto ?? "")![1]!;
+    expect(await acciones.confirmarVinculacion(codigo)).toMatchObject({ ok: true });
+    const ayuda = await escribir({ texto: "hola" });
+    expect(ultimo(ayuda).texto).toMatch(/véndele/);
+    const propuesta = ultimo(await escribir({ texto: VENTA }));
+    expect(propuesta.botones?.length).toBeGreaterThan(0);
+  });
+
+  it("el simulador solo actúa sobre el número vinculado del propio usuario", async () => {
+    entornoNube();
+    expect(await acciones.simularMensajeEntrante({ texto: "hola" })).toMatchObject({ ok: false, codigo: "no_vinculado" });
+    await vincularDirecto(OTRA, TEL_OTRA);
+    expect(await acciones.simularMensajeEntrante({ texto: "hola" })).toMatchObject({ ok: false, codigo: "no_vinculado" });
+    expect(Object.keys(h.fs.docs(COLLECTIONS.waEventos))).toHaveLength(0);
+  });
+
+  it.each([null, "", "true", " 1", "0"])("sin la bandera exacta (KUADRAI_DEMO=%j): solo_demo", async (valor) => {
+    entornoNube(valor);
+    await vincularDirecto(CAMI, TEL);
+    expect(whatsappDemoPermitido()).toBe(false);
+    expect(await acciones.simularMensajeEntrante({ texto: "hola" })).toMatchObject({ ok: false, codigo: "solo_demo" });
+    expect(await acciones.listarConversacionDemo()).toMatchObject({ ok: false, codigo: "solo_demo" });
+    expect(await acciones.iniciarVinculacion(TEL)).toMatchObject({ ok: false, codigo: "canal_no_disponible" });
+  });
+
+  it("con el canal real encendido (KUADRAI_WHATSAPP_REAL=1) no hay mock ni simulador", async () => {
+    entornoNube();
+    vi.stubEnv("KUADRAI_WHATSAPP_REAL", "1");
+    await vincularDirecto(CAMI, TEL);
+    expect(whatsappDemoPermitido()).toBe(false);
+    expect(await acciones.simularMensajeEntrante({ texto: "hola" })).toMatchObject({ ok: false, codigo: "solo_demo" });
+  });
+
+  it("con Payku en producción tampoco hay modo demo", async () => {
+    entornoNube();
+    vi.stubEnv("PAYKU_PERMITIR_PRODUCCION", "true");
+    expect(whatsappDemoPermitido()).toBe(false);
   });
 });

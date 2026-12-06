@@ -131,10 +131,18 @@ Los registros de auditoría de **lectura de datos** de Secret Manager vienen apa
 
 ## 8. Qué queda en mock en la demo
 
+La bandera `KUADRAI_DEMO=1` de `apphosting.yaml` (valor exacto `"1"`) activa el **modo demo en la nube** (T-53, `demoNubePermitida` en `lib/data/cobros/politica.ts`). Solo vale dentro de la plataforma y con Payku lejos de producción: con `PAYKU_ENV=production` o `PAYKU_PERMITIR_PRODUCCION=true` queda apagado. Sin la bandera, todo lo de abajo falla cerrado como antes.
+
 - SII: `MockSiiAdapter` (por defecto).
 - Finanzas abiertas: mock con cartola sintética, habilitado por `KUADRAI_DEMO=1`.
-- WhatsApp: el canal real está apagado (sin `KUADRAI_WHATSAPP_REAL`); en la plataforma el mock no corre porque `NODE_ENV=production` (ver `lib/data/whatsapp/canal.ts`).
-- Cobros sin token: el mock de pagos solo corre fuera de producción; en la plataforma se necesitan los tokens sandbox del paso 2.2.
+- Cobros (PayIn): depende de si cargaste los tokens de Payku (paso 2.2).
+  - **Con `PAYKU_PUBLIC_TOKEN`**: se usa **Payku sandbox real** y el botón "Simular pago (demo)" **no aparece**. El cobro se paga con la tarjeta de prueba.
+  - **Sin `PAYKU_PUBLIC_TOKEN`**: se usa el mock de pagos y aparece "Simular pago (demo)", que pasa por el mismo camino de conciliación que el webhook (reconsulta y verificación) y queda auditado como `pago_simulado_demo`.
+  - Para pasar de uno a otro, crea o quita el secreto y haz un rollout nuevo (con la aprobación del líder).
+  - El mock guarda sus cobros **en memoria**, y Cloud Run los pierde al reiniciar o escalar a 0. Los cobros y payouts siguen en Firestore, pero el mock ya no los conoce. En ese caso la reconsulta automática (webhook) falla y el cobro **nunca** queda pagado. "Actualizar estado" y "Simular pago", que pide el dueño con sesión, vuelven a registrar el cobro en el mock, en estado pendiente.
+- PayOut de la wallet: en la nube **nunca** usa el mock (payments-risk T-53). Con los tokens sandbox usa Payku sandbox; sin ellos el botón de la wallet responde que el pago no está disponible. Así un PayOut inventado no puede marcar como pagado un cobro real de Payku sandbox.
+- WhatsApp: el canal real está apagado (sin `KUADRAI_WHATSAPP_REAL`). Con `KUADRAI_DEMO=1` funcionan la vinculación y el **simulador** de `/whatsapp`, ambos con sesión. El simulador solo escribe desde el número vinculado de la propia persona. El webhook público `POST /api/whatsapp/webhook` **sigue cerrado** en la nube: el secreto y el verify token de demo están en el repo, así que ahí se rechazan y una petición firmada con ellos no se procesa. Si algún día se enciende `KUADRAI_WHATSAPP_REAL=1`, el simulador se apaga para no mezclar el mock con Meta. **Antes de encender el canal real en este proyecto, borra las colecciones `waVinculos` y `waVinculaciones`:** en la demo se vincula sin SMS real, así que cualquier persona pudo vincular un número que no es suyo, y con el canal real los mensajes de ese número se atribuirían a esa cuenta. Pide a quienes prueben la demo usar números ficticios. Detalle en `lib/data/whatsapp/canal.ts`.
+- Lo que sigue siendo **solo del emulador**, también con `KUADRAI_DEMO=1`: `KUADRAI_PAGOS_DEMO` y la espera configurable de cuenta nueva de la wallet (`pagosDemoPermitidos`).
 
 ## 9. Costos esperados (~0)
 

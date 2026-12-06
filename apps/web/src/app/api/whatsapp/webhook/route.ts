@@ -2,6 +2,10 @@
  * Webhook de WhatsApp (T-45). Por ahora SOLO con el canal simulado: en el
  * emulador el canal es el mock (secreto de demo); fuera de él, sin
  * `KUADRAI_WHATSAPP_REAL=1`, el canal falla cerrado y no se procesa nada.
+ * T-53: el modo demo en la nube (`KUADRAI_DEMO=1`) NO abre este endpoint. El
+ * secreto y el verify token de demo son públicos (están en el repo), así que en
+ * la plataforma se rechazan (`canalWebhook`, `verifyTokenEsperado`); allí el mock
+ * solo se alimenta desde el simulador con sesión (`simularMensajeEntrante`).
  *
  * GET  /api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=…&hub.challenge=…
  *      Verificación de Meta: el token se compara en tiempo constante; si calza,
@@ -24,7 +28,7 @@
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
-import { obtenerCanal, verifyTokenEsperado } from "@/lib/data/whatsapp/canal";
+import { canalWebhook, verifyTokenEsperado } from "@/lib/data/whatsapp/canal";
 import { limitadorPrevioWa, leerCuerpoLimitado, manejarWebhookWhatsApp, MAX_BYTES_WEBHOOK_WA } from "@/lib/data/whatsapp/webhook";
 
 const SIN_CACHE = { "Cache-Control": "no-store" };
@@ -86,7 +90,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   let canal;
   try {
-    canal = obtenerCanal();
+    canal = canalWebhook();
   } catch (e) {
     console.error("webhook whatsapp: canal no disponible", nombreError(e));
     return recibido();

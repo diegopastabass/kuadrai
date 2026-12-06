@@ -17,8 +17,12 @@ Reglas que la interfaz no puede romper (AGENTS.md, regla 1, y RF-AGE-07):
   cobro (solo `https://`) pueden mostrarse como link, con `rel="noopener noreferrer"`.
 - El teléfono completo **nunca** llega al navegador: solo `telefonoEnmascarado`
   ("+56 9 •••• 7777"). No lo pidas de vuelta para mostrarlo.
-- El simulador solo funciona en la demo local (emulador). En cualquier otro
-  entorno las acciones devuelven `solo_demo`: muestra `MENSAJES_WA.solo_demo`.
+- El simulador funciona en la demo local (emulador) y en la demo desplegada en
+  App Hosting con `KUADRAI_DEMO=1` (T-53), mientras el canal real esté apagado.
+  En cualquier otro entorno las acciones devuelven `solo_demo`: muestra
+  `MENSAJES_WA.solo_demo`. En la nube, el webhook público
+  `/api/whatsapp/webhook` no acepta la firma de demo. El único camino de entrada
+  es el simulador, que pide sesión.
 
 ## 1. Contrato
 
@@ -33,7 +37,7 @@ confirmarVinculacion(codigo: string): Promise<ResultadoWa>
 desvincular(): Promise<ResultadoWa>
 estadoVinculacion(): Promise<ResultadoEstadoVinculacion>
 
-// Simulador (solo emulador)
+// Simulador (emulador, o App Hosting con KUADRAI_DEMO=1)
 listarConversacionDemo(): Promise<ResultadoConversacion>
 simularMensajeEntrante(entrada: { texto: string } | { botonId: string }): Promise<ResultadoConversacion>
 

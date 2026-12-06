@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { crearPaymentProvider } from "@kuadrai/integrations/payku";
-import { MAX_COBROS_POR_HORA, evaluarLimiteCobros, firmaNotificacion, notificacionAutentica, pagosDemoPermitidos } from "./politica";
+import {
+  MAX_COBROS_POR_HORA,
+  demoNubePermitida,
+  evaluarLimiteCobros,
+  firmaNotificacion,
+  mockDePagosPermitido,
+  notificacionAutentica,
+  pagosDemoPermitidos,
+} from "./politica";
 
 const EMULADOR = { FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:9099", GCLOUD_PROJECT: "demo-kuadrai" };
 
@@ -38,6 +46,76 @@ describe("fábrica + política en producción", () => {
 
   it("con emuladores sin token usa el mock", () => {
     expect(crearPaymentProvider({}, { permitirMock: pagosDemoPermitidos(EMULADOR) }).nombre).toBe("mock");
+  });
+});
+
+describe("demoNubePermitida (T-53: modo demo en la nube)", () => {
+  const NUBE = { K_SERVICE: "kuadrai-web", NODE_ENV: "production", GCLOUD_PROJECT: "kuadrai", PAYKU_ENV: "development" };
+
+  it("en la plataforma con KUADRAI_DEMO=1 exacto se permite (K_SERVICE o FIREBASE_APP_HOSTING)", () => {
+    expect(demoNubePermitida({ ...NUBE, KUADRAI_DEMO: "1" })).toBe(true);
+    expect(demoNubePermitida({ FIREBASE_APP_HOSTING: "1", NODE_ENV: "production", KUADRAI_DEMO: "1" })).toBe(true);
+    // PAYKU_ENV ausente: el adapter usa development por defecto.
+    expect(demoNubePermitida({ K_SERVICE: "web", KUADRAI_DEMO: "1" })).toBe(true);
+  });
+
+  it.each([undefined, "", "true", "TRUE", " 1", "1 ", "0", "yes"])("KUADRAI_DEMO=%j no basta (solo \"1\" exacto)", (valor) => {
+    expect(demoNubePermitida({ ...NUBE, KUADRAI_DEMO: valor })).toBe(false);
+  });
+
+  it("fuera de la plataforma siempre es false: ahí manda el emulador", () => {
+    expect(demoNubePermitida({ KUADRAI_DEMO: "1" })).toBe(false);
+    expect(demoNubePermitida({ ...EMULADOR, KUADRAI_DEMO: "1" })).toBe(false);
+    expect(demoNubePermitida({ NODE_ENV: "production", KUADRAI_DEMO: "1" })).toBe(false);
+  });
+
+  it("con Payku en producción (o habilitado para producción) no se permite", () => {
+    for (const PAYKU_ENV of ["production", "PRODUCTION", " production "]) {
+      expect(demoNubePermitida({ ...NUBE, KUADRAI_DEMO: "1", PAYKU_ENV })).toBe(false);
+    }
+    for (const PAYKU_PERMITIR_PRODUCCION of ["true", "TRUE", " true"]) {
+      expect(demoNubePermitida({ ...NUBE, KUADRAI_DEMO: "1", PAYKU_PERMITIR_PRODUCCION })).toBe(false);
+    }
+  });
+
+  it("no cambia pagosDemoPermitidos: en la nube con la bandera sigue siendo false", () => {
+    expect(pagosDemoPermitidos({ ...NUBE, KUADRAI_DEMO: "1" })).toBe(false);
+    expect(pagosDemoPermitidos({ ...NUBE, KUADRAI_DEMO: "1", KUADRAI_PAGOS_DEMO: "true" })).toBe(false);
+  });
+});
+
+describe("mockDePagosPermitido (solo PayIn)", () => {
+  const NUBE_DEMO = { K_SERVICE: "kuadrai-web", NODE_ENV: "production", PAYKU_ENV: "development", KUADRAI_DEMO: "1" };
+
+  it("en el emulador, como siempre (también con token: ahí decide la fábrica)", () => {
+    expect(mockDePagosPermitido(EMULADOR)).toBe(true);
+    expect(mockDePagosPermitido({ ...EMULADOR, PAYKU_PUBLIC_TOKEN: "tkpu-ficticio" })).toBe(true);
+  });
+
+  it("en la nube con la bandera y SIN token de Payku: mock", () => {
+    expect(mockDePagosPermitido(NUBE_DEMO)).toBe(true);
+    expect(mockDePagosPermitido({ ...NUBE_DEMO, PAYKU_PUBLIC_TOKEN: "  " })).toBe(true);
+    expect(crearPaymentProvider({}, { permitirMock: mockDePagosPermitido(NUBE_DEMO) }).nombre).toBe("mock");
+  });
+
+  it("en la nube con token sandbox: sin mock (Payku sandbox real)", () => {
+    expect(mockDePagosPermitido({ ...NUBE_DEMO, PAYKU_PUBLIC_TOKEN: "tkpu-ficticio" })).toBe(false);
+  });
+
+  it("en la nube sin la bandera o con Payku en producción: sin mock y la fábrica falla cerrado", () => {
+    for (const env of [
+      { ...NUBE_DEMO, KUADRAI_DEMO: "" },
+      { ...NUBE_DEMO, KUADRAI_DEMO: "true" },
+      { ...NUBE_DEMO, PAYKU_ENV: "production" },
+      { ...NUBE_DEMO, PAYKU_PERMITIR_PRODUCCION: "true" },
+    ]) {
+      expect(mockDePagosPermitido(env)).toBe(false);
+      expect(() => crearPaymentProvider({}, { permitirMock: mockDePagosPermitido(env) })).toThrow(/configuracion/);
+    }
+  });
+
+  it("en producción fuera de la plataforma, la bandera no hace nada", () => {
+    expect(mockDePagosPermitido({ NODE_ENV: "production", KUADRAI_DEMO: "1" })).toBe(false);
   });
 });
 
