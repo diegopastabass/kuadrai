@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { Stack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { requerirSesion } from "@/lib/auth/session";
+import { obtenerPerfil } from "@/lib/data/inicio/consultas";
 import { NavegacionApp } from "./navegacion";
 
 /**
@@ -31,9 +32,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 async function GuardiaSesion({ children }: { children: React.ReactNode }) {
   // Sin argumento: `next` sale de la ruta que dejó el proxy.
   await requerirSesion();
+  const perfil = await obtenerPerfil();
   return (
     <>
-      <NavegacionApp />
+      <NavegacionApp nombre={perfil.nombre} roles={perfil.roles} />
       {children}
     </>
   );

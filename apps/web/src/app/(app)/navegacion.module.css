@@ -1,0 +1,341 @@
+/*
+ * Menú lateral de la app. Solo tokens del tema (claro y oscuro salen solos).
+ * Ancho: columna fija de 272 px desde 900 px; abajo, barra superior con las
+ * secciones en una fila deslizable.
+ */
+
+.barra {
+  --ancho-menu: 272px;
+  --ease: cubic-bezier(0.65, 0, 0.35, 1);
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: var(--ancho-menu);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  background: var(--color-background-muted);
+  border-right: 1px solid var(--color-border);
+  color: var(--color-text-primary);
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  padding: 20px 20px 12px;
+  color: var(--color-text-primary);
+  text-decoration: none;
+}
+
+.logo:focus-visible,
+.enlace:focus-visible,
+.botonUsuario:focus-visible,
+.menu a:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* ---- Secciones */
+
+.slider {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.flecha {
+  flex: none;
+  align-self: center;
+  margin: 2px 0;
+  width: 44px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-background-body);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+
+.flecha[data-oculta] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pista {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+  mask-image: linear-gradient(180deg, transparent, #000 20px, #000 calc(100% - 20px), transparent);
+}
+
+.pista::-webkit-scrollbar {
+  display: none;
+}
+
+.lista {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 16px 12px 24px;
+  list-style: none;
+}
+
+/* Fondo de la sección activa: se desliza entre ítems. */
+.marca {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 10px;
+  background: var(--color-text-primary);
+  transition:
+    transform 0.34s var(--ease),
+    width 0.34s var(--ease),
+    height 0.34s var(--ease);
+  pointer-events: none;
+}
+
+.grupo {
+  padding: 14px 12px 6px;
+  font-family: var(--font-family-code);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.marca + .grupo {
+  padding-top: 2px;
+}
+
+.enlace {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+  text-decoration: none;
+  transition: color 0.15s;
+}
+
+.enlace svg {
+  flex: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .enlace:not([aria-current]):hover {
+    background: var(--color-overlay-hover);
+  }
+  .flecha:hover {
+    border-color: var(--color-accent);
+  }
+}
+
+.enlace[aria-current="page"] {
+  color: var(--color-background-body);
+  transition: color 0.2s 0.16s;
+}
+
+/* ---- Usuario */
+
+.usuario {
+  position: relative;
+  padding: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.botonUsuario {
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 6px 6px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  background: var(--color-background-body);
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.avatar {
+  width: 38px;
+  height: 38px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: 800;
+  font-size: 16px;
+}
+
+.quien {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.quien b {
+  font-size: 15px;
+}
+
+.quien small {
+  font-family: var(--font-family-code);
+  font-size: 11px;
+  color: var(--color-text-secondary);
+}
+
+.menu {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(100% - 4px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  background: var(--color-background-popover);
+  box-shadow: 0 12px 32px var(--color-shadow);
+  transform-origin: bottom center;
+  animation: aparecer 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.menu p {
+  margin: 4px 8px 8px;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.menu a {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 15px;
+  color: var(--color-text-primary);
+  text-decoration: none;
+}
+
+.menu a:hover {
+  background: var(--color-overlay-hover);
+}
+
+.menu hr {
+  width: 100%;
+  margin: 4px 0 8px;
+  border: 0;
+  border-top: 1px solid var(--color-border);
+}
+
+@keyframes aparecer {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
+  }
+}
+
+/* ---- Pantallas angostas: barra arriba */
+
+@media (max-width: 899px) {
+  .barra {
+    position: sticky;
+    inset: 0 0 auto;
+    width: auto;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .logo {
+    grid-area: 1 / 1;
+    padding: 10px 12px;
+  }
+  .usuario {
+    grid-area: 1 / 2;
+    padding: 6px 12px;
+    border-top: 0;
+  }
+  .botonUsuario {
+    width: auto;
+    min-height: 44px;
+    padding: 4px 8px 4px 4px;
+  }
+  .quien {
+    display: none;
+  }
+  .botonUsuario > svg {
+    transform: rotate(180deg);
+  }
+  .menu {
+    left: auto;
+    right: 12px;
+    bottom: auto;
+    top: calc(100% + 4px);
+    min-width: 240px;
+    transform-origin: top right;
+  }
+  .slider {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+  .flecha {
+    display: none;
+  }
+  .pista {
+    overflow-x: auto;
+    overflow-y: hidden;
+    mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+  }
+  .lista {
+    flex-direction: row;
+    width: max-content;
+    padding: 4px 16px 8px;
+  }
+  .grupo {
+    display: none;
+  }
+  .enlace {
+    white-space: nowrap;
+    border-radius: 999px;
+  }
+  .marca {
+    border-radius: 999px;
+  }
+}
+
+/* La página que sigue al menú deja espacio a la columna (sin envolverla). */
+@media (min-width: 900px) {
+  .barra ~ :global(*) {
+    margin-left: var(--ancho-menu-app, 272px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marca,
+  .enlace,
+  .flecha,
+  .menu {
+    transition: none;
+    animation: none;
+  }
+}

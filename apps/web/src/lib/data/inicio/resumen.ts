@@ -1,0 +1,361 @@
+/**
+ * Vista "Inicio" (vista "Hoy" del README): cifras y plan de acción del día.
+ * Lógica pura, sin Next ni Firebase. Junta lo que ya calculan las otras
+ * secciones (cobros, conciliación, fiado, documentos SII, cuenta de cobro,
+ * alertas, pagos, ventas, honorarios, finanzas abiertas) y lo ordena por
+ * urgencia. Montos en enteros CLP; fechas "YYYY-MM-DD" en America/Santiago.
+ *
+ * Cada fuente puede venir `null` si su lectura falló: entonces su cifra se
+ * muestra "sin dato" y no genera tareas. Nunca se convierte un error en un
+ * cero, ni en "no tienes cuenta" (falla cerrado hacia no afirmar).
+ */
+import { clp, formatearClp, tasaRetencionBp, type Alert, type Charge, type Obligation, type PreparedPayment, type Reconciliation, type ServiceEntry } from "@kuadrai/shared";
+import { diasHasta, formatearFecha } from "@/lib/data/documentos/vencimientos";
+
+/** Ventana en que una obligación tributaria pendiente aparece en "Para hoy". */
+export const DIAS_AVISO_FISCO = 30;
+/** Cuántas conciliaciones confirmadas muestra "Lo último cuadrado". */
+export const MAX_ULTIMOS = 2;
+
+const ESTADOS_POR_COBRAR: ReadonlySet<Charge["estado"]> = new Set(["enviado", "pendiente"]);
+const ESTADOS_ALERTA_ABIERTA: ReadonlySet<Alert["estado"]> = new Set(["abierta", "no_reconocida"]);
+
+export interface EntradaInicio {
+  hoy: string;
+  cobros: ReadonlyArray<{ id: string; asunto: string; monto: number; estado: Charge["estado"] }> | null;
+  ventas: ReadonlyArray<{ estado: Charge["estado"] }> | null;
+  conciliaciones: ReadonlyArray<{
+    conciliacion: Pick<Reconciliation, "estado" | "confianza" | "objetivos" | "movementIds" | "actualizadoEn">;
+    movimientos: ReadonlyArray<{ fecha: string }>;
+  }> | null;
+  libretas: ReadonlyArray<{ clienteNombre: string; tope?: number; saldo: { saldo: number } }> | null;
+  obligaciones: ReadonlyArray<Pick<Obligation, "tipo" | "descripcion" | "vencimiento" | "monto" | "estado">> | null;
+  tieneCuentaCobro: boolean | null;
+  alertas: ReadonlyArray<Pick<Alert, "estado">> | null;
+  pagos: ReadonlyArray<{ estado: PreparedPayment["estado"] }> | null;
+  registrosHonorarios: ReadonlyArray<Pick<ServiceEntry, "estado">> | null;
+  /** Consentimientos de finanzas abiertas con su estado visible (vigencia ya aplicada). */
+  permisosFinanzas: ReadonlyArray<{ estadoVisible: string }> | null;
+}
+
+export type TipoTarea = "urgente" | "fisco" | "cobro" | "suave";
+
+export interface Tarea {
+  id: string;
+  tipo: TipoTarea;
+  etiqueta: string;
+  titulo: string;
+  detalle: string;
+  accion: { texto: string; href: string; principal: boolean };
+}
+
+export interface Cuadrado {
+  monto: number;
+  fecha: string;
+  detalle: string;
+  confianza: number;
+}
+
+export interface Acceso {
+  texto: string;
+  /** Pide atención (se muestra con ícono de aviso). */
+  ojo: boolean;
+}
+
+export type Seccion =
+  | "cobros"
+  | "ventas"
+  | "fiado"
+  | "cuentaCobro"
+  | "documentos"
+  | "honorarios"
+  | "boleta"
+  | "copiloto"
+  | "conciliacion"
+  | "pagos"
+  | "alertas"
+  | "finanzas";
+
+export interface ResumenInicio {
+  /** Frase bajo el saludo: "Tienes $36.000 por cobrar, un F29 en 14 días y una cuenta por registrar." */
+  frase: string;
+  porCobrar: { monto: number; cantidad: number; borradores: { monto: number; cantidad: number } } | null;
+  cuadrado: { monto: number; movimientos: number; porRevisar: number } | null;
+  fiado: { monto: number; clientes: number; principal: { nombre: string; saldo: number; tope?: number } | null } | null;
+  fisco: { descripcion: string; monto: number; vencimiento: string; dias: number } | null | "sin_dato";
+  tareas: Tarea[];
+  ultimos: Cuadrado[];
+  /** null si no se pudo leer alertas o pagos (no se afirma que está todo tranquilo). */
+  sinAlertasNiPagos: boolean | null;
+  accesos: Record<Seccion, Acceso>;
+}
+
+const $ = (monto: number) => formatearClp(clp(monto));
+const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
+const SIN_DATO: Acceso = { texto: "Sin dato por ahora", ojo: false };
+
+/** "a, b y c". */
+function enumerar(partes: readonly string[]): string {
+  if (partes.length <= 1) return partes.join("");
+  return `${partes.slice(0, -1).join(", ")} y ${partes[partes.length - 1]}`;
+}
+
+function textoDias(dias: number): string {
+  if (dias === 0) return "hoy";
+  if (dias === 1) return "mañana";
+  if (dias > 1) return `en ${dias} días`;
+  return dias === -1 ? "ayer" : `hace ${-dias} días`;
+}
+
+/** Nombre corto de una obligación para la frase del saludo ("un F29", "un giro"). */
+function nombreObligacion(tipo: Obligation["tipo"]): string {
+  switch (tipo) {
+    case "F29":
+      return "un F29";
+    case "renta_F22":
+      return "la Operación Renta";
+    case "giro":
+      return "un giro";
+    default:
+      return "un pago al fisco";
+  }
+}
+
+/** La obligación pendiente más urgente: primero las vencidas, luego la que vence antes. */
+function proximaObligacion(obls: NonNullable<EntradaInicio["obligaciones"]>, hoy: string) {
+  const pendientes = obls.filter((o) => o.estado !== "pagada").map((o) => ({ ...o, dias: diasHasta(hoy, o.vencimiento) }));
+  pendientes.sort((a, b) => a.dias - b.dias || a.descripcion.localeCompare(b.descripcion, "es"));
+  return pendientes[0] ?? null;
+}
+
+function detalleObjetivos(
+  objetivos: Reconciliation["objetivos"],
+  asuntos: ReadonlyMap<string, string>,
+): string {
+  const nombres = objetivos.map((o) => (o.tipo === "charge" ? asuntos.get(o.id) : o.tipo === "receipt" ? "Boleta de honorarios" : "Documento tributario") ?? "Cobro");
+  return enumerar([...new Set(nombres)]);
+}
+
+export function calcularResumenInicio(e: EntradaInicio): ResumenInicio {
+  const tareas: Tarea[] = [];
+  const frase: string[] = [];
+
+  // ---- Por cobrar: links enviados o pendientes (la plata que falta que entre).
+  let porCobrar: ResumenInicio["porCobrar"] = null;
+  if (e.cobros) {
+    const abiertos = e.cobros.filter((c) => ESTADOS_POR_COBRAR.has(c.estado));
+    const borradores = e.cobros.filter((c) => c.estado === "borrador");
+    const suma = (l: typeof abiertos) => l.reduce((s, c) => s + c.monto, 0);
+    porCobrar = { monto: suma(abiertos), cantidad: abiertos.length, borradores: { monto: suma(borradores), cantidad: borradores.length } };
+    if (abiertos.length > 0) frase.push(`${$(porCobrar.monto)} por cobrar`);
+  }
+
+  // ---- Cobrado y cuadrado: conciliaciones confirmadas (movimiento de cartola ↔ cobro o documento).
+  let cuadrado: ResumenInicio["cuadrado"] = null;
+  const ultimos: Cuadrado[] = [];
+  if (e.conciliaciones) {
+    const confirmadas = e.conciliaciones.filter((c) => c.conciliacion.estado === "confirmado");
+    cuadrado = {
+      monto: confirmadas.reduce((s, c) => s + c.conciliacion.objetivos.reduce((t, o) => t + o.montoAplicado, 0), 0),
+      movimientos: new Set(confirmadas.flatMap((c) => c.conciliacion.movementIds)).size,
+      porRevisar: e.conciliaciones.filter((c) => c.conciliacion.estado === "propuesto").length,
+    };
+    const asuntos = new Map((e.cobros ?? []).map((c) => [c.id, c.asunto]));
+    const conFecha = confirmadas.map((c) => ({
+      c,
+      fecha: c.movimientos.map((m) => m.fecha).sort().at(-1) ?? "",
+    }));
+    conFecha.sort((a, b) => b.fecha.localeCompare(a.fecha) || b.c.conciliacion.actualizadoEn - a.c.conciliacion.actualizadoEn);
+    for (const { c, fecha } of conFecha.slice(0, MAX_ULTIMOS)) {
+      ultimos.push({
+        monto: c.conciliacion.objetivos.reduce((t, o) => t + o.montoAplicado, 0),
+        fecha,
+        detalle: detalleObjetivos(c.conciliacion.objetivos, asuntos),
+        confianza: c.conciliacion.confianza,
+      });
+    }
+  }
+
+  // ---- Fiado: lo que los clientes deben hoy (saldo positivo de cada libreta).
+  let fiado: ResumenInicio["fiado"] = null;
+  if (e.libretas) {
+    const deudores = e.libretas.filter((l) => l.saldo.saldo > 0).sort((a, b) => b.saldo.saldo - a.saldo.saldo);
+    const p = deudores[0];
+    fiado = {
+      monto: deudores.reduce((s, l) => s + l.saldo.saldo, 0),
+      clientes: deudores.length,
+      principal: p ? { nombre: p.clienteNombre, saldo: p.saldo.saldo, ...(p.tope !== undefined ? { tope: p.tope } : {}) } : null,
+    };
+  }
+
+  // ---- Próximo al fisco.
+  let fisco: ResumenInicio["fisco"] = "sin_dato";
+  const prox = e.obligaciones ? proximaObligacion(e.obligaciones, e.hoy) : null;
+  if (e.obligaciones) fisco = prox ? { descripcion: prox.descripcion, monto: prox.monto, vencimiento: prox.vencimiento, dias: prox.dias } : null;
+
+  // ---- Para hoy, en orden de urgencia.
+  const alertasAbiertas = e.alertas?.filter((a) => ESTADOS_ALERTA_ABIERTA.has(a.estado)).length ?? 0;
+  if (alertasAbiertas > 0) {
+    tareas.push({
+      id: "alertas",
+      tipo: "urgente",
+      etiqueta: "Urgente",
+      titulo: `${plural(alertasAbiertas, "alerta de seguridad", "alertas de seguridad")} por revisar`,
+      detalle: "Hay movimientos que no calzan con lo que sueles hacer. Mientras no respondas, los pagos quedan retenidos.",
+      accion: { texto: "Revisar alertas", href: "/alertas", principal: true },
+    });
+  }
+
+  if (prox && prox.dias < 0) {
+    tareas.push({
+      id: "fisco-vencido",
+      tipo: "urgente",
+      etiqueta: "Vencido",
+      titulo: `${prox.descripcion} por ${$(prox.monto)} venció ${textoDias(prox.dias)}`,
+      detalle: `Vencía el ${formatearFecha(prox.vencimiento)}. Pagar fuera de plazo suma reajustes, intereses y multas.`,
+      accion: { texto: "Revisar", href: "/documentos", principal: true },
+    });
+    frase.push(`${nombreObligacion(prox.tipo)} vencido`);
+  }
+
+  if (e.tieneCuentaCobro === false) {
+    tareas.push({
+      id: "cuenta-cobro",
+      tipo: "urgente",
+      etiqueta: "Importante",
+      titulo: "Registra tu cuenta para recibir pagos",
+      detalle: "Sin una cuenta a tu nombre, tus clientes no pueden pagarte con su wallet de Payku.",
+      accion: { texto: "Registrar cuenta", href: "/cuenta-cobro", principal: true },
+    });
+  }
+
+  const pagosListos = e.pagos?.filter((p) => p.estado === "listo").length ?? 0;
+  if (pagosListos > 0) {
+    tareas.push({
+      id: "pagos",
+      tipo: "cobro",
+      etiqueta: "Por pagar",
+      titulo: `${plural(pagosListos, "pago listo", "pagos listos")} para aprobar`,
+      detalle: "Ya pasaron las verificaciones de días, boleta, riesgo y mandato. Tú decides si pagas.",
+      accion: { texto: "Ver pagos", href: "/pagos", principal: false },
+    });
+  }
+
+  if (e.cobros && porCobrar && porCobrar.cantidad > 0) {
+    const asuntos = e.cobros.filter((c) => ESTADOS_POR_COBRAR.has(c.estado)).map((c) => c.asunto);
+    const nombrados = asuntos.length <= 2 ? enumerar(asuntos) : `${enumerar(asuntos.slice(0, 2))} y ${plural(asuntos.length - 2, "más", "más")}`;
+    tareas.push({
+      id: "cobros",
+      tipo: "cobro",
+      etiqueta: "Por cobrar",
+      titulo: `${plural(porCobrar.cantidad, "cobro pendiente", "cobros pendientes")} por ${$(porCobrar.monto)}`,
+      detalle: `${nombrados}. Comparte el link o actualiza su estado.`,
+      accion: { texto: "Ver cobros", href: "/cobros", principal: false },
+    });
+  }
+
+  if (cuadrado && cuadrado.porRevisar > 0) {
+    tareas.push({
+      id: "conciliacion",
+      tipo: "cobro",
+      etiqueta: "Por revisar",
+      titulo: `${plural(cuadrado.porRevisar, "coincidencia", "coincidencias")} de tu cartola por confirmar`,
+      detalle: "Encontramos abonos que parecen calzar con tus cobros. Confírmalos o recházalos.",
+      accion: { texto: "Revisar", href: "/conciliacion", principal: false },
+    });
+  }
+
+  if (prox && prox.dias >= 0 && prox.dias <= DIAS_AVISO_FISCO) {
+    tareas.push({
+      id: "fisco",
+      tipo: "fisco",
+      etiqueta: "Al fisco",
+      titulo: `${prox.descripcion} por ${$(prox.monto)} vence el ${formatearFecha(prox.vencimiento)}`,
+      detalle: `Vence ${textoDias(prox.dias)}. Plazo según el calendario tributario del SII.`,
+      accion: { texto: "Revisar", href: "/documentos", principal: false },
+    });
+    frase.push(`${nombreObligacion(prox.tipo)} ${textoDias(prox.dias)}`);
+  }
+
+  if (e.cobros && porCobrar && porCobrar.borradores.cantidad > 0) {
+    const b = e.cobros.filter((c) => c.estado === "borrador");
+    const uno = b.length === 1 ? b[0] : undefined;
+    tareas.push({
+      id: "borradores",
+      tipo: "suave",
+      etiqueta: "Borrador",
+      titulo: uno ? `${uno.asunto}: ${$(uno.monto)} sin link de cobro` : `${b.length} borradores por ${$(porCobrar.borradores.monto)} sin link de cobro`,
+      detalle: "Termínalo para poder compartirlo con tu cliente.",
+      accion: { texto: "Terminar cobro", href: "/cobros", principal: false },
+    });
+  }
+
+  if (fiado?.principal) {
+    const otros = fiado.clientes - 1;
+    tareas.push({
+      id: "fiado",
+      tipo: "suave",
+      etiqueta: "Fiado",
+      titulo: `${fiado.principal.nombre} te debe ${$(fiado.principal.saldo)}${otros > 0 ? ` (y ${plural(otros, "cliente más", "clientes más")})` : ""}`,
+      detalle: "Prepara un recordatorio amable o cóbrale por partes con un link.",
+      accion: { texto: "Ir al fiado", href: "/fiado", principal: false },
+    });
+  }
+
+  const porEnviar = e.registrosHonorarios?.filter((r) => r.estado === "registrado").length ?? 0;
+  if (porEnviar > 0) {
+    tareas.push({
+      id: "honorarios",
+      tipo: "suave",
+      etiqueta: "Honorarios",
+      titulo: `${plural(porEnviar, "registro", "registros")} de servicio sin enviar a tu cliente`,
+      detalle: "Mándale el link para que confirme los días u horas antes de boletear.",
+      accion: { texto: "Ver honorarios", href: "/honorarios", principal: false },
+    });
+  }
+
+  if (e.tieneCuentaCobro === false) frase.push("una cuenta por registrar");
+
+  // ---- Accesos directos: una línea de estado por sección.
+  const ventas = e.ventas;
+  const enviados = e.registrosHonorarios?.filter((r) => r.estado === "enviado").length ?? 0;
+  const permisos = e.permisosFinanzas?.filter((p) => p.estadoVisible === "autorizado").length ?? 0;
+  const tasa = tasaRetencionBp(e.hoy);
+  const accesos: Record<Seccion, Acceso> = {
+    cobros: porCobrar
+      ? { texto: porCobrar.cantidad + porCobrar.borradores.cantidad === 0 ? "Sin cobros abiertos" : `${plural(porCobrar.cantidad, "pendiente", "pendientes")} · ${plural(porCobrar.borradores.cantidad, "borrador", "borradores")}`, ojo: false }
+      : SIN_DATO,
+    ventas: ventas
+      ? { texto: ventas.length === 0 ? "Sin ventas todavía" : `${plural(ventas.length, "venta", "ventas")} · ${ventas.filter((v) => ESTADOS_POR_COBRAR.has(v.estado)).length} por pagar`, ojo: false }
+      : SIN_DATO,
+    fiado: fiado ? { texto: fiado.clientes === 0 ? "Nadie te debe" : `${plural(fiado.clientes, "cliente", "clientes")} · ${$(fiado.monto)} por cobrar`, ojo: false } : SIN_DATO,
+    cuentaCobro: e.tieneCuentaCobro === null ? SIN_DATO : e.tieneCuentaCobro ? { texto: "Cuenta registrada", ojo: false } : { texto: "Sin cuenta registrada", ojo: true },
+    documentos:
+      fisco === "sin_dato"
+        ? SIN_DATO
+        : fisco === null
+          ? { texto: "Sin vencimientos pendientes", ojo: false }
+          : { texto: fisco.dias < 0 ? `Vencido el ${formatearFecha(fisco.vencimiento).slice(0, 5)}` : `Vence el ${formatearFecha(fisco.vencimiento).slice(0, 5)}`, ojo: fisco.dias < 0 },
+    honorarios: e.registrosHonorarios
+      ? { texto: enviados > 0 ? `${plural(enviados, "registro espera", "registros esperan")} confirmación` : "Nada por confirmar", ojo: false }
+      : SIN_DATO,
+    boleta: { texto: "Tú la emites, sin dar tu clave", ojo: false },
+    copiloto: { texto: `Retención ${e.hoy.slice(0, 4)}: ${(tasa / 100).toLocaleString("es-CL", { minimumFractionDigits: 2 })} %`, ojo: false },
+    conciliacion: cuadrado ? { texto: `${plural(cuadrado.movimientos, "cuadrado", "cuadrados")} · ${cuadrado.porRevisar} por revisar`, ojo: cuadrado.porRevisar > 0 } : SIN_DATO,
+    pagos: e.pagos ? { texto: pagosListos > 0 ? `${plural(pagosListos, "listo", "listos")} para pagar` : "Nada por pagar", ojo: false } : SIN_DATO,
+    alertas: e.alertas ? { texto: alertasAbiertas > 0 ? plural(alertasAbiertas, "alerta abierta", "alertas abiertas") : "Sin alertas", ojo: alertasAbiertas > 0 } : SIN_DATO,
+    finanzas: e.permisosFinanzas ? { texto: permisos > 0 ? plural(permisos, "permiso activo", "permisos activos") : "Sin permisos dados", ojo: false } : SIN_DATO,
+  };
+
+  return {
+    frase: frase.length > 0 ? `Tienes ${enumerar(frase)}.` : "Todo cuadrado por ahora. Nada urgente que hacer hoy.",
+    porCobrar,
+    cuadrado,
+    fiado,
+    fisco,
+    tareas,
+    ultimos,
+    sinAlertasNiPagos: e.alertas && e.pagos ? alertasAbiertas === 0 && pagosListos === 0 : null,
+    accesos,
+  };
+}
