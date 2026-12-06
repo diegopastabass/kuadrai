@@ -305,24 +305,7 @@ img, video, canvas, svg { max-width: 100%; max-height: 100%; }
 .mrow.goal b { color: var(--ac); }
 
 /* ===========================================
-   11 · MODELO Y POR QUÉ AHORA
-   =========================================== */
-.two { display: grid; grid-template-columns: 1fr 1fr; gap: 110px; margin-top: 60px; }
-.two h3.col { font: 500 24px var(--mono); color: var(--ac); margin-bottom: 18px; }
-.plan { display: grid; grid-template-columns: 1fr auto; gap: 4px 30px; border-top: 2px solid var(--bg2); padding: 24px 0; }
-.plan b { font: 800 36px var(--display); }
-.plan .price { font: 700 40px var(--mono); color: var(--ac); text-align: right; white-space: nowrap; letter-spacing: -0.03em; }
-.plan .price small { font-size: 20px; color: var(--muted); letter-spacing: 0; }
-.plan p { grid-column: 1 / -1; font: 400 24px/1.38 var(--display); color: var(--fg2); }
-.partner { margin-top: 10px; padding: 22px 28px; border-radius: 18px; background: var(--bg1); font: 400 24px/1.4 var(--display); }
-.partner b { color: var(--ac); }
-.why { border-top: 2px solid var(--bg2); padding: 22px 0 22px 64px; position: relative; }
-.why svg { position: absolute; left: 0; top: 26px; width: 40px; height: 40px; color: var(--ac); }
-.why b { font: 800 32px/1.1 var(--display); display: block; }
-.why p { font: 400 23px/1.4 var(--display); color: var(--fg2); margin-top: 8px; }
-
-/* ===========================================
-   12 · CIERRE
+   11 · CIERRE
    =========================================== */
 .close { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; z-index: 2; }
 .close .logo { width: 560px; height: auto; }
@@ -370,9 +353,6 @@ body.editing [contenteditable="true"] { outline: 1px dashed rgba(142,192,124,.6)
   <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6M9 12h6M9 16h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
   <symbol id="i-agent" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3v4 M9 12v1.5M15 12v1.5 M9 16h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
-  <symbol id="i-api" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5 M16 7l5 5-5 5 M13.5 5l-3 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 10h17 M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
-  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
 </svg>
 
 <div class="deck-viewport">
@@ -417,8 +397,8 @@ body.editing [contenteditable="true"] { outline: 1px dashed rgba(142,192,124,.6)
           <div class="src">INE, RUE 2025</div>
         </div>
         <div class="stat r" style="--d:.5s">
-          <div class="big">~<span class="count" data-to="2" data-dec="0">2</span>&thinsp;M</div>
-          <p>personas microemprendedoras; más de la mitad, informales. Ganan en promedio $828.612 al mes.</p>
+          <div class="big">$<span class="count" data-to="829" data-dec="0">829</span>&thinsp;mil</div>
+          <p>gana al mes, en promedio, quien microemprende: no alcanza para pagarle a alguien que cobre y cuadre.</p>
           <div class="src">INE, VIII EME 2025</div>
         </div>
       </div>
@@ -627,33 +607,7 @@ body.editing [contenteditable="true"] { outline: 1px dashed rgba(142,192,124,.6)
   </section>
 
   <!-- =========================================================
-       11 · OPORTUNIDAD: modelo y por qué ahora
-       ========================================================= -->
-  <section class="slide ledger" data-sec="[ Oportunidad comercial ]" aria-label="Modelo de negocio y por qué ahora">
-    <div class="content">
-      <h2 class="title r">Cómo crece kuadrAI, y por qué ahora.</h2>
-      <div class="two">
-        <div>
-          <h3 class="col r" style="--d:.1s">[ Modelo ]</h3>
-          <div class="plan r" style="--d:.2s"><b>Gratis</b><span class="price">$0</span><p>Hasta 10 cobros al mes con conciliación. La puerta de entrada.</p></div>
-          <div class="plan r" style="--d:.3s"><b>Pro</b><span class="price">$9.990<small> /mes</small></span><p>Cobros ilimitados, agente, antifraude y copiloto tributario.</p></div>
-          <div class="plan r" style="--d:.4s"><b>Contador</b><span class="price">$4.990<small> /empresa</small></span><p>Multiempresa. Cada contador que entra trae su cartera completa.</p></div>
-          <div class="partner r" style="--d:.5s"><b>Payku, socio de cobro:</b> cada link mueve volumen por su red. Acuerdo comercial por definir.</div>
-        </div>
-        <div>
-          <h3 class="col r" style="--d:.15s">[ Por qué ahora ]</h3>
-          <div class="why r" style="--d:.25s"><svg><use href="#i-api"/></svg><b>Finanzas abiertas</b><p>La Ley Fintec (21.521) crea el Sistema de Finanzas Abiertas: cartolas por API, con consentimiento.</p></div>
-          <div class="why r" style="--d:.35s"><svg><use href="#i-cal"/></svg><b>Pago a 30 días</b><p>La Ley 21.131 lo exige, y el 58&nbsp;% de las facturas no lo cumple. Cobrar a tiempo es urgente.</p></div>
-          <div class="why r" style="--d:.45s"><svg><use href="#i-eye"/></svg><b>Nueva ley de datos</b><p>La Ley 21.719 rige desde octubre de 2027. Nosotros ya nacimos con privacidad desde el diseño.</p></div>
-          <div class="why r" style="--d:.55s"><svg><use href="#i-shield"/></svg><b>Fraude al alza</b><p>Comprobantes falsos y cambios de cuenta: la pyme necesita verificar antes de entregar.</p></div>
-        </div>
-      </div>
-    </div>
-    <div class="note">Precios propuestos, a validar con usuarios.</div>
-  </section>
-
-  <!-- =========================================================
-       12 · CIERRE
+       11 · CIERRE
        ========================================================= -->
   <section class="slide ledger" data-sec="Gracias" aria-label="Cierre">
     <div class="giant gl r-left" style="--d:.1s" aria-hidden="true"></div>
