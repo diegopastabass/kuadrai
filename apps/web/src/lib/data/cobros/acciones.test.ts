@@ -372,11 +372,24 @@ describe("simularPagoDemo", () => {
     });
     expect(auditoria()).toEqual([
       expect.objectContaining({ actor: { tipo: "usuario", id: "u-cami" }, accion: "cobro.conciliar", resultado: "ok", motivo: "pago_simulado_demo" }),
+      expect.objectContaining({ actor: { tipo: "usuario", id: "u-cami" }, accion: "cartola.abono_demo", resultado: "ok", motivo: "cobro=c1;demo=1" }),
     ]);
-    const lote = h.fs.commits.at(-1)!;
-    expect(lote.map((w) => w.col).sort()).toEqual(["audit", "auditHeads", "charges"]);
+    expect(h.fs.commits.at(-2)!.map((w) => w.col).sort()).toEqual(["audit", "auditHeads", "charges"]);
+    expect(h.fs.commits.at(-1)!.map((w) => w.col).sort()).toEqual(["audit", "auditHeads", "bankMovements"]);
     expect(cadenaValida("u-cami")).toBe(true);
     expect(h.refresh).toHaveBeenCalled();
+  });
+
+  it("deja el abono en la cartola con la referencia en la glosa, sin conciliarlo", async () => {
+    await simularPagoDemo(formulario({ cobroId: "c1" }));
+    const c = h.fs.leer("charges", "c1")!;
+    expect(h.fs.leer("bankMovements", "mvd-c1")).toMatchObject({
+      ownerUid: "u-cami",
+      monto: c.monto,
+      glosaEnmascarada: `ABONO DEMO TRANSF REF ${c.referencia}`,
+      estado: "sin_conciliar",
+      cartolaId: "cartola-abonos-demo",
+    });
   });
 
   it("simularlo de nuevo sobre un cobro pagado no hace nada", async () => {
@@ -385,7 +398,7 @@ describe("simularPagoDemo", () => {
     vi.setSystemTime(T0 + 60_000);
     await simularPagoDemo(formulario({ cobroId: "c1" }));
     expect(h.fs.commits).toHaveLength(commits);
-    expect(auditoria()).toHaveLength(1);
+    expect(auditoria()).toHaveLength(2);
   });
 
   it("rechaza cobros ajenos (IDOR)", async () => {

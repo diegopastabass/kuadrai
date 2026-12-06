@@ -9,6 +9,7 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { esProveedorMock } from "@kuadrai/integrations/payku";
 import { requerirSesion } from "@/lib/auth/session";
+import { registrarAbonoDemo } from "./abono-demo";
 import { procesarNotificacionPayku } from "./conciliacion";
 import { crearCobroInterno } from "./crear";
 import { erroresPorCampo, FormularioCobroSchema, leerFormularioCobro, type CampoFormularioCobro } from "./esquemas";
@@ -82,6 +83,16 @@ export async function simularPagoDemo(formData: FormData): Promise<void> {
   await procesarNotificacionPayku({ cobroId: cobro.id }, depsConciliacionFirestore(mock, { tipo: "usuario", id: uid }), {
     enfriamientoMs: ENFRIAMIENTO_ACTUALIZAR_MS,
   });
+  // Demo: si quedó pagado (verificado por el mismo camino del webhook), el abono
+  // aparece en la cartola para que la conciliación lo pueda cuadrar.
+  const despues = await leerCobroPropio(uid, cobro.id);
+  if (despues?.estado === "pagado") {
+    try {
+      await registrarAbonoDemo(uid, despues);
+    } catch (e) {
+      console.error("[cobros] abono demo falló", e instanceof Error ? e.name : "desconocido");
+    }
+  }
   refresh();
 }
 
