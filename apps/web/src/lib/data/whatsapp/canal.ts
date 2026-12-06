@@ -137,6 +137,7 @@ function crearCanal(permitirMock: boolean): MessagingChannel {
       WHATSAPP_APP_SECRET: process.env.WHATSAPP_APP_SECRET,
       K_SERVICE: process.env.K_SERVICE,
       FIREBASE_APP_HOSTING: process.env.FIREBASE_APP_HOSTING,
+      RENDER: process.env.RENDER,
     },
     { permitirMock, almacenMock: almacenFirestore },
   );

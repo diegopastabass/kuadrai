@@ -81,6 +81,11 @@ describe("guard de sandbox (falla cerrado)", () => {
       expect.objectContaining({ codigo: "fuera_de_sandbox" }),
     );
     expect(() => exigirSandboxPayout({ ...ENV, K_SERVICE: "web", KUADRAI_PAYOUT_SANDBOX: "1" }, "https://des.payku.cl")).not.toThrow();
+    // Render (ADR-0010): misma exigencia que en Cloud Run.
+    expect(() => exigirSandboxPayout({ ...ENV, RENDER: "true" }, "https://des.payku.cl")).toThrow(
+      expect.objectContaining({ codigo: "fuera_de_sandbox" }),
+    );
+    expect(() => exigirSandboxPayout({ ...ENV, RENDER: "true", KUADRAI_PAYOUT_SANDBOX: "1" }, "https://des.payku.cl")).not.toThrow();
   });
 
   it("la bandera no habilita producción", () => {

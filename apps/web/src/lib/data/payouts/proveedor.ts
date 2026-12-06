@@ -40,6 +40,7 @@ export function obtenerProveedorPayout(): PayoutProvider {
       KUADRAI_PAYOUT_SANDBOX: env.KUADRAI_PAYOUT_SANDBOX,
       K_SERVICE: env.K_SERVICE,
       FIREBASE_APP_HOSTING: env.FIREBASE_APP_HOSTING,
+      RENDER: env.RENDER,
     },
     { permitirMock: pagosDemoPermitidos(env), almacenMock: almacenMock() },
   );

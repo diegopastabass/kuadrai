@@ -57,6 +57,13 @@ describe("LocalKeyWrapper", () => {
     expect(() => new LocalKeyWrapper(kekDePrueba())).toThrow("GCP");
   });
 
+  it("lanza en Render (RENDER) sin emulador", () => {
+    vi.stubEnv("FIRESTORE_EMULATOR_HOST", "");
+    vi.stubEnv("FUNCTIONS_EMULATOR", "");
+    vi.stubEnv("RENDER", "true");
+    expect(() => new LocalKeyWrapper(kekDePrueba())).toThrow("Render");
+  });
+
   it("se permite en GCP simulado si hay emulador", () => {
     vi.stubEnv("K_SERVICE", "web");
     vi.stubEnv("FUNCTIONS_EMULATOR", "true");

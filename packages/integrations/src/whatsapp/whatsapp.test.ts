@@ -112,6 +112,8 @@ describe("guard del adaptador real (CloudApiWhatsAppAdapter)", () => {
     expect(codigo(() => exigirEntornoTestWhatsApp({ ...ENV_TEST, K_SERVICE: "web" }, WHATSAPP_GRAPH_ORIGEN))).toBe("desactivado");
     expect(codigo(() => exigirEntornoTestWhatsApp({ ...ENV_TEST, FIREBASE_APP_HOSTING: "1", KUADRAI_WHATSAPP_REAL: "true" }, WHATSAPP_GRAPH_ORIGEN))).toBe("desactivado");
     expect(codigo(() => exigirEntornoTestWhatsApp({ ...ENV_TEST, K_SERVICE: "web", KUADRAI_WHATSAPP_REAL: "1" }, WHATSAPP_GRAPH_ORIGEN))).toBeUndefined();
+    // Render (ADR-0010): mismo trato que Cloud Run.
+    expect(codigo(() => exigirEntornoTestWhatsApp({ ...ENV_TEST, RENDER: "true" }, WHATSAPP_GRAPH_ORIGEN))).toBe("desactivado");
   });
   it("sin tokens lanza configuracion; con otra URL base lanza antes de mirar tokens", () => {
     expect(codigo(() => new CloudApiWhatsAppAdapter({ ...OPC, token: "" }))).toBe("configuracion");

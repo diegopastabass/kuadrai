@@ -26,6 +26,7 @@ describe("señales de entorno", () => {
   it("detecta la plataforma", () => {
     expect(enPlataforma({ K_SERVICE: "web" })).toBe(true);
     expect(enPlataforma({ FIREBASE_APP_HOSTING: "1" })).toBe(true);
+    expect(enPlataforma({ RENDER: "true" })).toBe(true);
     expect(enPlataforma({})).toBe(false);
   });
   it("detecta pedido de emuladores", () => {
@@ -37,6 +38,9 @@ describe("señales de entorno", () => {
 });
 
 describe("modoAdmin", () => {
+  it("emuladores dentro de Render → error", () => {
+    expect(() => modoAdmin({ RENDER: "true", FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:9099" })).toThrow();
+  });
   it("sin emuladores → plataforma (initializeApp sin argumentos)", () => {
     expect(modoAdmin({ NODE_ENV: "production", K_SERVICE: "web", GCLOUD_PROJECT: "kuadrai" })).toBe("plataforma");
   });

@@ -12,6 +12,7 @@ describe("crearOpenFinanceProvider (T-49: el mock en la plataforma)", () => {
   it.each([
     ["K_SERVICE", { K_SERVICE: "web" }],
     ["FIREBASE_APP_HOSTING", { FIREBASE_APP_HOSTING: "1" }],
+    ["RENDER", { RENDER: "true" }],
   ])("en la plataforma (%s) sin KUADRAI_DEMO falla cerrado", (_n, env) => {
     expect(() => crearOpenFinanceProvider(env, opciones)).toThrow(OpenFinanceNoConfiguradoError);
   });

@@ -8,7 +8,8 @@ import { modoAdmin } from "@/lib/firebase/entorno";
 /**
  * Sellador de campos y peppers para el servidor.
  * - Emulador (proyecto demo-*): KEK y peppers de prueba, iguales a los del seed.
- * - Plataforma: KEK de Secret Manager que App Hosting inyecta en `KUADRAI_KEK_B64`
+ * - Plataforma: KEK que la plataforma inyecta en `KUADRAI_KEK_B64` (variable secreta
+ *   de Render, ADR-0010; antes Secret Manager vía App Hosting)
  *   (`EnvKeyWrapper`, ADR-0009). Si falta, tiene otro largo o es la KEK de prueba,
  *   lanza y no guarda nada en caché: nunca se cifra con la KEK de prueba fuera de
  *   los emuladores. Cloud KMS queda para después (plan de migración en el ADR).

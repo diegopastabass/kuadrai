@@ -5,7 +5,7 @@ import { firmarPayku, type ParametrosFirma } from "./payout-firma";
  *
  * - Falla cerrado fuera del sandbox: el constructor lanza si `PAYKU_ENV` no es
  *   `development`, si la URL base no es `https://des.payku.cl` o si corre en la
- *   plataforma (`K_SERVICE` / `FIREBASE_APP_HOSTING`) sin `KUADRAI_PAYOUT_SANDBOX=1`.
+ *   plataforma (`K_SERVICE` / `FIREBASE_APP_HOSTING` / `RENDER`) sin `KUADRAI_PAYOUT_SANDBOX=1`.
  * - Solo dos endpoints, con método fijo: `POST /api/wallet/payout` y
  *   `GET /api/payoutv3/{id}`. Nada de withdraw, escrow ni marketplace.
  * - Timeout de 10 s. Un timeout, un error de red o una respuesta ilegible al
@@ -191,6 +191,8 @@ export interface EntornoPayout {
   KUADRAI_PAYOUT_SANDBOX?: string | undefined;
   K_SERVICE?: string | undefined;
   FIREBASE_APP_HOSTING?: string | undefined;
+  /** Render (deploy de la demo, ADR-0010). */
+  RENDER?: string | undefined;
 }
 
 /**
@@ -201,7 +203,7 @@ export interface EntornoPayout {
 export function exigirSandboxPayout(env: EntornoPayout, baseUrl: string): void {
   if (env.PAYKU_ENV !== "development") throw new ErrorPayout("fuera_de_sandbox");
   if (baseUrl !== PAYKU_SANDBOX_ORIGEN) throw new ErrorPayout("fuera_de_sandbox");
-  const enPlataforma = Boolean(env.K_SERVICE || env.FIREBASE_APP_HOSTING);
+  const enPlataforma = Boolean(env.K_SERVICE || env.FIREBASE_APP_HOSTING || env.RENDER);
   if (enPlataforma && env.KUADRAI_PAYOUT_SANDBOX !== "1") throw new ErrorPayout("fuera_de_sandbox");
 }
 

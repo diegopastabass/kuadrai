@@ -57,6 +57,9 @@ describe("demoNubePermitida (T-53: modo demo en la nube)", () => {
     expect(demoNubePermitida({ FIREBASE_APP_HOSTING: "1", NODE_ENV: "production", KUADRAI_DEMO: "1" })).toBe(true);
     // PAYKU_ENV ausente: el adapter usa development por defecto.
     expect(demoNubePermitida({ K_SERVICE: "web", KUADRAI_DEMO: "1" })).toBe(true);
+    // Render (ADR-0010).
+    expect(demoNubePermitida({ RENDER: "true", NODE_ENV: "production", KUADRAI_DEMO: "1" })).toBe(true);
+    expect(demoNubePermitida({ RENDER: "true", NODE_ENV: "production" })).toBe(false);
   });
 
   it.each([undefined, "", "true", "TRUE", " 1", "1 ", "0", "yes"])("KUADRAI_DEMO=%j no basta (solo \"1\" exacto)", (valor) => {

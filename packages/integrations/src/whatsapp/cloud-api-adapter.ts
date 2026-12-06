@@ -30,6 +30,8 @@ export interface EntornoWhatsApp {
   WHATSAPP_DESTINATARIOS_PERMITIDOS?: string | undefined;
   K_SERVICE?: string | undefined;
   FIREBASE_APP_HOSTING?: string | undefined;
+  /** Render (deploy de la demo, ADR-0010). */
+  RENDER?: string | undefined;
 }
 
 /**
@@ -39,7 +41,7 @@ export interface EntornoWhatsApp {
 export function exigirEntornoTestWhatsApp(env: EntornoWhatsApp, baseUrl: string): ReadonlySet<string> {
   if (env.WHATSAPP_ENV !== "test") throw new ErrorWhatsApp("fuera_de_entorno_test");
   if (baseUrl !== WHATSAPP_GRAPH_ORIGEN) throw new ErrorWhatsApp("fuera_de_entorno_test");
-  const enPlataforma = Boolean(env.K_SERVICE || env.FIREBASE_APP_HOSTING);
+  const enPlataforma = Boolean(env.K_SERVICE || env.FIREBASE_APP_HOSTING || env.RENDER);
   if (enPlataforma && env.KUADRAI_WHATSAPP_REAL !== "1") throw new ErrorWhatsApp("desactivado");
   const lista = (env.WHATSAPP_DESTINATARIOS_PERMITIDOS ?? "")
     .split(",")

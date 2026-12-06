@@ -9,9 +9,10 @@ const LARGO_TAG = 16;
 function exigirEntornoDePrueba(): void {
   const env = process.env;
   const emulador = Boolean(env.FIRESTORE_EMULATOR_HOST) || env.FUNCTIONS_EMULATOR === "true";
-  const enGcp = Boolean(env.K_SERVICE || env.FUNCTION_TARGET || env.FIREBASE_APP_HOSTING);
+  // RENDER: Render lo define en todos sus servicios (deploy de la demo, ADR-0010).
+  const enGcp = Boolean(env.K_SERVICE || env.FUNCTION_TARGET || env.FIREBASE_APP_HOSTING || env.RENDER);
   const enTest = env.NODE_ENV === "test" || Boolean(env.VITEST);
-  if (enGcp && !emulador) throw new Error("LocalKeyWrapper no se permite en GCP");
+  if (enGcp && !emulador) throw new Error("LocalKeyWrapper no se permite en GCP ni en Render");
   if (!enTest && !emulador) throw new Error("LocalKeyWrapper solo corre en tests o emuladores");
 }
 

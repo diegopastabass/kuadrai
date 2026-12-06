@@ -38,9 +38,12 @@ export function proyectoDelServidor(env: VariablesEntorno): string | null {
   return null;
 }
 
-/** ¿Corremos en la plataforma (Cloud Run / App Hosting)? */
+/**
+ * ¿Corremos en la plataforma (Cloud Run / App Hosting / Render)? Render define
+ * `RENDER=true` en todos sus servicios (deploy de la demo, ADR-0010).
+ */
 export function enPlataforma(env: VariablesEntorno): boolean {
-  return Boolean(env.K_SERVICE || env.FIREBASE_APP_HOSTING);
+  return Boolean(env.K_SERVICE || env.FIREBASE_APP_HOSTING || env.RENDER);
 }
 
 /** ¿El servidor pide emuladores? */

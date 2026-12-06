@@ -13,7 +13,8 @@
  * quitan corchetes y puerto.
  *
  * La IP nunca se guarda en claro: se usa solo para derivar un HMAC (`claveLimiteIp`).
- * TODO(plataforma): confirmar en producción cuántos saltos agrega App Hosting.
+ * En Render (ADR-0010) `render.yaml` fija `KUADRAI_PROXY_HOPS=1`.
+ * TODO(plataforma): confirmar en el primer deploy cuántos saltos agrega Render.
  */
 
 export const HOPS_POR_DEFECTO = 2;
