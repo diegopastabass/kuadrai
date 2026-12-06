@@ -61,3 +61,31 @@ export function desgloseDesdeTotal(total: number): { neto: Clp; iva: Clp; total:
 export function montoServicio(cantidad: number, tarifa: number): Clp {
   return clp(Math.round(cantidad * tarifa));
 }
+
+/** true si la cadena de dígitos pasa el algoritmo de Luhn (dígito verificador de tarjetas). */
+export function pasaLuhn(digitos: string): boolean {
+  if (!/^\d{2,}$/.test(digitos)) return false;
+  let suma = 0;
+  for (let i = 0; i < digitos.length; i++) {
+    let d = Number(digitos[digitos.length - 1 - i]);
+    if (i % 2 === 1) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    suma += d;
+  }
+  return suma % 10 === 0;
+}
+
+/**
+ * Número de tarjeta SINTÉTICO que falla Luhn a propósito: `prefijo + cuerpo`
+ * con el dígito verificador forzado a uno incorrecto. Nunca puede ser una
+ * tarjeta real ni pasar la validación de un comercio.
+ */
+export function panSinteticoInvalido(prefijoYCuerpo: string): string {
+  if (!/^\d{12,18}$/.test(prefijoYCuerpo)) throw new RangeError("PAN sintético: 12 a 18 dígitos sin verificador");
+  for (let dv = 0; dv <= 9; dv++) {
+    if (pasaLuhn(`${prefijoYCuerpo}${dv}`)) return `${prefijoYCuerpo}${(dv + 1) % 10}`;
+  }
+  throw new Error("inalcanzable: siempre hay un dígito verificador válido");
+}

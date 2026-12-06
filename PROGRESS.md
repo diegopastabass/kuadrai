@@ -39,7 +39,8 @@
 | 2026-12-06 | Tests | a6a8383 | Firestore en memoria (transacciones, auditoría real), alias `@/`, cobertura v8 | 7 tests del doble |
 | 2026-12-06 | Ronda 2 | 3673a5b…633ffd5 | Contratos (alertas, retención interna, razón social, mandato `suspendido`); T-05 `io()` en sesión; T-08/09 consentimiento SII + revocar/borrar; T-40e `un_uso` en transacción; T-10 backoff y tope; tests de servidor; wallet investigada | auditor OK (2 medias corregidas), `pnpm verify` verde: 772 unit + 118 reglas |
 | 2026-12-06 | T-41 | e673fee | Razón social por RUT solo con datos propios + validación (módulo 11, confianza, avisos), confirmación con RUT sellado; `/boletas/nueva` | auditor OK, 61 tests, E2E en navegador con seed |
-| 2026-12-06 00:27 | Marca | (este) | Logos animados (concepto 2 "match" y 3 "sellado", claro/oscuro/auto) en `brand/anim/`, documentados en `brand/README.md` y la skill `marca-kuadrai` | Revisado en navegador |
+| 2026-12-06 00:27 | Marca | f0e434f | Logos animados (concepto 2 "match" y 3 "sellado", claro/oscuro/auto) en `brand/anim/`, documentados en `brand/README.md` y la skill `marca-kuadrai` | Revisado en navegador |
+| 2026-12-06 | T-42 | (este) | Compras sospechosas con retención interna: detector puro (mediana, 5×/3× con novedad, piso $300.000), mandatos `suspendido` atómicos con varias alertas, exclusiones solo por datos estructurados (nunca por glosa), seed caso Paula; cierre de W2 con E2E manual completo | auditor OK; payments-risk BLOQUEA ×2 → OK; E2E "Fui yo" reactiva el mandato |
 
 ## Estado de la Fase 0
 
@@ -82,7 +83,7 @@ Archivos compartidos (`packages/shared`, `firestore.rules`, `AGENTS.md`, `packag
 - **Aceptación**: build OK, sin colores en duro fuera de tokens, capturas claro/oscuro en `docs/evidence/`.
 
 
-## Oleada W2 (integrada ✔ sobre emuladores; falta recorrido E2E en navegador con el seed)
+## Oleada W2 (cerrada ✔: integrada y recorrida E2E a mano en navegador con el seed)
 
 **Contratos del líder**: ports `PaymentProvider`, `SiiConnector`, `OpenFinanceProvider` (`packages/shared/src/ports`); tablas `retencion`, `feriados`, `plazos` (`packages/shared/src/config`); paquete `@kuadrai/integrations` (una carpeta por adaptador); en web: `firestoreAdmin()`, `obtenerSealer()` / `pepperBlindIndex()` / `pepperTokens()` (`lib/crypto/sealer.ts`), `registrarEnTransaccion` / `registrarAuditoria` (`lib/audit/registrar.ts`), navegación de `(app)`.
 
@@ -115,7 +116,7 @@ Pedidos de la organización: SII más simple para el prestador de servicios, "ll
 ### T-41 razón social por RUT ✔ (e673fee)
 - Solo datos propios del usuario (contrapartes, RCV importado, documentos emitidos) + validación: módulo 11, sufijo legal, confianza y avisos (nombre de fantasía, dos razones sociales). Sin scraping; `FuenteOficialAdapter` con `TODO(legal)`. El usuario confirma siempre.
 
-### T-42 compras sospechosas + retención interna (en integración)
+### T-42 compras sospechosas + retención interna ✔
 - Detector puro en `packages/agents/src/riesgo` (mediana mensual, 5× o 3× con novedad, piso $300.000, alta desde 10×). Alerta abierta → mandatos `suspendido`, sin pagos preparados ni cobros automáticos; "Fui yo" / "No lo reconozco" + guía para bloquear con el banco. Seed: caso Paula (zapatos 50–100 mil/mes y un cargo de $2M).
 
 ### T-43 Mis cuentas ✔
@@ -147,7 +148,7 @@ Pedidos de la organización: SII más simple para el prestador de servicios, "ll
 ## Riesgos abiertos
 
 - `server-only` aún no protege `@kuadrai/crypto` ni `@kuadrai/integrations` (hallazgo 6 de T-06 y punto 7 de T-10): requiere la dependencia y un mock en Vitest.
-- E2E en navegador hecho a mano (cobros, documentos, finanzas, alertas, boletas); falta honorarios y Mis cuentas como Diego, y automatizarlo con Playwright (W6).
+- E2E manual completo de W2 y W2.5 (cobros, documentos, finanzas, honorarios, alertas, boletas, Mis cuentas); falta automatizarlo con Playwright (W6).
 - `t` del webhook viaja en query (queda en logs de acceso); sin expiración. Restringir acceso a logs.
 - Cobros con `reconsultaPendiente` dependen del botón "Actualizar estado": falta un job programado de reconsulta (payments-risk T-10, media).
 - Revocar el consentimiento SII no es atómico en conjunto (revoca y luego borra en lotes); si falla a medias, la UI ofrece "Borrar lo importado".
@@ -162,3 +163,5 @@ Pedidos de la organización: SII más simple para el prestador de servicios, "ll
 - Next.js 16.5 aún no figura como activo en App Hosting: se valida con el primer deploy.
 - Columnas del CSV del RCV no verificadas: pedir un archivo real anonimizado antes del parser (T-08/RcvArchivoAdapter).
 - Feriados 2026–2027 desde fuente secundaria: confirmar con BCN.
+- Detector de compras sospechosas: el pago de la propia tarjeta y los traspasos propios alertan si superan el umbral (las exclusiones son solo por categoría estructurada). Con la ingesta real, guardar la procedencia de la categoría (un agregador puede derivarla de la glosa) y excluir `transferencia_propia` solo con RUT de destino del dueño. El primer flujo de agente o pago debe llamar a `hayRetencionActivaEnTransaccion`.
+- Logos animados (1,7 s) contradicen la regla de 150–250 ms de `/estilo`: documentar la excepción de marca; verificar que volver a montar el `<img>` reinicie la animación.

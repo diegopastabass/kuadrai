@@ -21,6 +21,7 @@ import {
   ConsentSchema,
   CounterpartySchema,
   LedgerSchema,
+  MandateSchema,
   ObligationSchema,
   ReceiptSchema,
   ReconciliationRuleSchema,
@@ -45,6 +46,7 @@ import {
   fechaSantiago,
   ivaDe,
   montoServicio,
+  panSinteticoInvalido,
   tasaRetencionBp,
 } from "./util";
 
@@ -633,6 +635,49 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
     vigenteHasta: f(315),
     estado: "autorizado",
     otorgadoEn: t(-50),
+  });
+
+  // ---------------------------------------------------------------- Compras sospechosas (T-42)
+  // Paula paga con tarjeta calzado y supermercado: entre 50 y 100 mil al mes durante 6 meses.
+  // Hace 2 días aparece una compra de $2.000.000 en una tienda y categoría nuevas: el detector
+  // la marca (alta) y la retención interna suspende su mandato vigente hasta que responda.
+  // Va al final para no cambiar la secuencia del PRNG de los datos anteriores.
+  // PAN sintético que FALLA Luhn a propósito: no puede ser una tarjeta real. Solo va sellado.
+  const tarjetaPaula = panSinteticoInvalido(`4000${prng.cadena(11, "0123456789")}`);
+  const cargoTarjeta = (id: string, dias: number, monto: number, comercio: string, categoria: string, estado: "sin_conciliar" | "ignorado") =>
+    movimiento({
+      owner: UIDS.paula,
+      id,
+      dias,
+      monto: -monto,
+      glosaEnmascarada: `COMPRA TARJETA ****${ult4(tarjetaPaula)} ${comercio}`,
+      glosaOriginal: `COMPRA TARJETA CREDITO ${tarjetaPaula} ${comercio} AUT ${prng.cadena(6, "0123456789")}`,
+      banco: "Banco Demo",
+      categoria,
+      estado,
+    });
+  for (let k = 1; k <= 6; k++) {
+    const mes = String(k).padStart(2, "0");
+    await cargoTarjeta(`mov-paula-tc-${mes}-zap`, -(30 * k + 4), prng.entero(35, 55) * 1_000, "ZAPATERIA DEMO", "calzado", "ignorado");
+    await cargoTarjeta(`mov-paula-tc-${mes}-sup1`, -(30 * k + 12), prng.entero(12, 22) * 1_000 + 990, "SUPERMERCADO DEMO", "supermercado", "ignorado");
+    await cargoTarjeta(`mov-paula-tc-${mes}-sup2`, -(30 * k + 22), prng.entero(12, 22) * 1_000 + 490, "SUPERMERCADO DEMO", "supermercado", "ignorado");
+  }
+  await cargoTarjeta("mov-paula-tc-00-sup1", -6, prng.entero(12, 22) * 1_000 + 990, "SUPERMERCADO DEMO", "supermercado", "ignorado");
+  await cargoTarjeta("mov-paula-tc-2m", -2, 2_000_000, "TIENDA ONLINE DEMO", "electronica", "sin_conciliar");
+
+  acc.agregar(COLLECTIONS.mandates, MandateSchema, {
+    ...base("mdt-paula-cobros", UIDS.paula, -20),
+    operaciones: ["emitir_cobro"],
+    contraparteIds: ["cp-paula-austral"],
+    maxPorOperacion: 400_000,
+    maxTotal: 1_200_000,
+    usadoTotal: 0,
+    vigenteHasta: f(120),
+    proposito: "Emitir los links de cobro mensuales de contabilidad a Mantenciones Eléctricas Austral SpA.",
+    // Placeholder de demo: NO es un JWS válido (la firma real la emite el servidor al firmar el mandato).
+    firma: "demo.seed.firma-no-valida",
+    estado: "vigente",
+    textoLegible: "kuadrAI puede preparar links de cobro de hasta $400.000 a Mantenciones Eléctricas Austral SpA por la contabilidad del mes; tú confirmas cada uno.",
   });
 
   return { usuarios, documentos: acc.docs };

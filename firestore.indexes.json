@@ -37,6 +37,20 @@
       ]
     },
     {
+      "collectionGroup": "bankMovements",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "ownerUid",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "fecha",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "charges",
       "queryScope": "COLLECTION",
       "fields": [

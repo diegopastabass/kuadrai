@@ -6,3 +6,4 @@ export * from "./ports/llm";
 export * from "./ports/plataforma";
 export * from "./tools/registry";
 export * from "./mandatos/verificar";
+export * from "./riesgo/compras-sospechosas";

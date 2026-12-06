@@ -12,6 +12,7 @@ import {
   CounterpartySchema,
   esRutValido,
   LedgerSchema,
+  MandateSchema,
   ObligationSchema,
   ReceiptSchema,
   ReconciliationRuleSchema,
@@ -22,10 +23,12 @@ import {
   UserProfileSchema,
   type SealedBox,
 } from "@kuadrai/shared";
+// Import relativo solo en el test: @kuadrai/seed no depende de @kuadrai/agents (el detector es puro).
+import { detectarComprasSospechosas, severidadDe } from "../../agents/src/riesgo/compras-sospechosas";
 import { generarSeed } from "./generar";
 import { esRutSintetico } from "./rut-sintetico";
-import type { Seed } from "./tipos";
-import { calcularRetencion, tasaRetencionBp } from "./util";
+import { conteosPorColeccion, type Seed } from "./tipos";
+import { calcularRetencion, panSinteticoInvalido, pasaLuhn, tasaRetencionBp } from "./util";
 
 const AHORA = Date.UTC(2026, 11, 5, 15, 0, 0); // 2026-12-05 12:00 en Santiago
 
@@ -77,6 +80,7 @@ const ESQUEMAS: Record<string, { parse(d: unknown): unknown }> = {
   [COLLECTIONS.aliases]: AliasSchema,
   [COLLECTIONS.savingsGoals]: SavingsGoalSchema,
   [COLLECTIONS.consents]: ConsentSchema,
+  [COLLECTIONS.mandates]: MandateSchema,
 };
 
 const docs = (seed: Seed, coleccion: string) => seed.documentos.filter((d) => d.coleccion === coleccion).map((d) => d.data as Record<string, unknown>);
@@ -210,5 +214,62 @@ describe("generarSeed", () => {
     expect(mov).toMatchObject({ monto: 18_000, nombreOrigen: "M. GONZALEZ", estado: "sin_conciliar" });
     const candidatos = docs(seed, COLLECTIONS.charges).filter((c) => c.ownerUid === "seed-camila" && c.monto === 18_000);
     expect(candidatos.length).toBe(2);
+  });
+  it("caso Paula: 6 meses de cargos con tarjeta (50–100 mil al mes) y una compra de $2.000.000 que el detector marca alta", async () => {
+    const { seed, llamadas } = await correr();
+    const movs = docs(seed, COLLECTIONS.bankMovements).filter((m) => m.ownerUid === "seed-paula");
+    const historia = movs.filter((m) => (m.id as string).startsWith("mov-paula-tc-") && m.id !== "mov-paula-tc-2m");
+    expect(historia.length).toBe(19);
+    for (let k = 1; k <= 6; k++) {
+      const mes = String(k).padStart(2, "0");
+      const total = historia.filter((m) => (m.id as string).startsWith(`mov-paula-tc-${mes}-`)).reduce((a, m) => a - (m.monto as number), 0);
+      expect(total, `mes ${k}`).toBeGreaterThanOrEqual(50_000);
+      expect(total, `mes ${k}`).toBeLessThanOrEqual(100_000);
+    }
+    for (const m of movs) {
+      expect(m.glosaEnmascarada as string).not.toMatch(/\d{13,19}/); // la tarjeta va enmascarada
+      expect(m.glosaSealed).toBeDefined();
+    }
+    const grande = movs.find((m) => m.id === "mov-paula-tc-2m")!;
+    expect(grande).toMatchObject({ monto: -2_000_000, categoria: "electronica", estado: "sin_conciliar" });
+
+    const evidencias = detectarComprasSospechosas(movs as never, { hoy: grande.fecha as string });
+    expect(evidencias.map((e) => e.movimientoId)).toEqual(["mov-paula-tc-2m"]);
+    expect(severidadDe(evidencias[0]!)).toBe("alta");
+
+    // El PAN completo solo existe sellado: falla Luhn y no aparece en claro ni en la evidencia.
+    const pans = new Set(llamadas.filter((l) => l.aad.includes("/mov-paula-tc-")).map((l) => /CREDITO (\d{16}) /.exec(l.plain)?.[1]));
+    expect(pans.size).toBe(1);
+    const pan = [...pans][0]!;
+    expect(pan).toMatch(/^4000\d{12}$/);
+    expect(pasaLuhn(pan)).toBe(false);
+    for (const m of movs) expect(JSON.stringify(m)).not.toContain(pan);
+    expect(JSON.stringify(evidencias)).not.toContain(pan);
+    expect(JSON.stringify(evidencias)).not.toContain(pan.slice(-4));
+
+    const mandatos = docs(seed, COLLECTIONS.mandates);
+    expect(mandatos).toHaveLength(1);
+    expect(mandatos[0]).toMatchObject({ id: "mdt-paula-cobros", ownerUid: "seed-paula", estado: "vigente" });
+    expect(mandatos[0]!.vigenteHasta as string > (grande.fecha as string)).toBe(true);
+  });
+
+  it("conteos por colección del seed", async () => {
+    const { seed } = await correr();
+    const c = conteosPorColeccion(seed);
+    expect(c[COLLECTIONS.bankMovements]).toBe(30); // 10 de los casos base + 20 cargos con tarjeta de Paula
+    expect(c[COLLECTIONS.mandates]).toBe(1);
+    expect(c[COLLECTIONS.alerts]).toBeUndefined(); // las alertas las crea el análisis, no el seed
+  });
+
+  it("panSinteticoInvalido siempre falla Luhn y pasaLuhn reconoce números válidos", () => {
+    expect(pasaLuhn("4111111111111111")).toBe(true); // número de prueba público
+    expect(pasaLuhn("4111111111111112")).toBe(false);
+    for (const cuerpo of ["400000000000000", "400012345678901", "400099999999999", "411111111111111"]) {
+      const pan = panSinteticoInvalido(cuerpo);
+      expect(pan.startsWith(cuerpo)).toBe(true);
+      expect(pan).toHaveLength(16);
+      expect(pasaLuhn(pan)).toBe(false);
+    }
+    expect(() => panSinteticoInvalido("123")).toThrow(RangeError);
   });
 });
