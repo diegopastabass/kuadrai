@@ -21,6 +21,7 @@ import { listarConsentimientos } from "@/lib/data/finanzas-abiertas/consentimien
 import { listarRegistrosDelUsuario } from "@/lib/data/honorarios/consultas";
 import { listarPagosPreparados } from "@/lib/data/pagos/consultas";
 import { listarVentas } from "@/lib/data/ventas/consultas";
+import { limpiarNombreVisible } from "@/lib/data/mandatos/esquemas";
 import { calcularResumenInicio, type ResumenInicio } from "./resumen";
 
 export const RUTA_INICIO = "/dashboard";
@@ -34,14 +35,15 @@ export interface PerfilVisible {
 /**
  * Nombre corto y roles de quien tiene la sesión (para el saludo y el menú).
  * `cache`: el layout y la página lo piden en el mismo render y se lee una vez.
+ * Sin `next`: lo llama el layout de todas las páginas, no solo Inicio.
  */
 export const obtenerPerfil = cache(async (): Promise<PerfilVisible> => {
-  const sesion = await requerirSesion(RUTA_INICIO);
+  const sesion = await requerirSesion();
   let nombre = "";
   try {
     const snap = await firestoreAdmin().collection(COLLECTIONS.users).doc(sesion.uid).get();
     const visible = snap.get("nombreVisible");
-    if (typeof visible === "string") nombre = (visible.split("·")[0] ?? "").replace(/[\u0000-\u001F\u007F]/g, "").trim().slice(0, 40);
+    if (typeof visible === "string") nombre = limpiarNombreVisible(visible).slice(0, 40);
   } catch {
     // Sin nombre se saluda igual ("Hola").
   }

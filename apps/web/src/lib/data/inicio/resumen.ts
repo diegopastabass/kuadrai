@@ -18,7 +18,6 @@ export const DIAS_AVISO_FISCO = 30;
 export const MAX_ULTIMOS = 2;
 
 const ESTADOS_POR_COBRAR: ReadonlySet<Charge["estado"]> = new Set(["enviado", "pendiente"]);
-const ESTADOS_ALERTA_ABIERTA: ReadonlySet<Alert["estado"]> = new Set(["abierta", "no_reconocida"]);
 
 export interface EntradaInicio {
   hoy: string;
@@ -28,11 +27,16 @@ export interface EntradaInicio {
     conciliacion: Pick<Reconciliation, "estado" | "confianza" | "objetivos" | "movementIds" | "actualizadoEn">;
     movimientos: ReadonlyArray<{ fecha: string }>;
   }> | null;
-  libretas: ReadonlyArray<{ clienteNombre: string; tope?: number; saldo: { saldo: number } }> | null;
+  /** `saldoConfiable: false` = la lectura de cobros del fiado llegó a su tope: no se afirma una cifra. */
+  libretas: ReadonlyArray<{ clienteNombre: string; tope?: number; saldo: { saldo: number }; saldoConfiable?: boolean }> | null;
   obligaciones: ReadonlyArray<Pick<Obligation, "tipo" | "descripcion" | "vencimiento" | "monto" | "estado">> | null;
   tieneCuentaCobro: boolean | null;
-  alertas: ReadonlyArray<Pick<Alert, "estado">> | null;
-  pagos: ReadonlyArray<{ estado: PreparedPayment["estado"] }> | null;
+  alertas: ReadonlyArray<Pick<Alert, "estado"> & { retencion: { activa: boolean } }> | null;
+  /**
+   * Pagos tal como los entrega `listarPagosPreparados`, que vuelve a evaluarlos al
+   * leer: `aviso` = hoy no se puede pagar (retención, alerta, mandato, cobro o boleta).
+   */
+  pagos: ReadonlyArray<{ estado: PreparedPayment["estado"]; aviso?: string; urlPago?: string; puedePagarConWallet?: true }> | null;
   registrosHonorarios: ReadonlyArray<Pick<ServiceEntry, "estado">> | null;
   /** Consentimientos de finanzas abiertas con su estado visible (vigencia ya aplicada). */
   permisosFinanzas: ReadonlyArray<{ estadoVisible: string }> | null;
@@ -178,7 +182,7 @@ export function calcularResumenInicio(e: EntradaInicio): ResumenInicio {
 
   // ---- Fiado: lo que los clientes deben hoy (saldo positivo de cada libreta).
   let fiado: ResumenInicio["fiado"] = null;
-  if (e.libretas) {
+  if (e.libretas && e.libretas.every((l) => l.saldoConfiable !== false)) {
     const deudores = e.libretas.filter((l) => l.saldo.saldo > 0).sort((a, b) => b.saldo.saldo - a.saldo.saldo);
     const p = deudores[0];
     fiado = {
@@ -194,15 +198,30 @@ export function calcularResumenInicio(e: EntradaInicio): ResumenInicio {
   if (e.obligaciones) fisco = prox ? { descripcion: prox.descripcion, monto: prox.monto, vencimiento: prox.vencimiento, dias: prox.dias } : null;
 
   // ---- Para hoy, en orden de urgencia.
-  const alertasAbiertas = e.alertas?.filter((a) => ESTADOS_ALERTA_ABIERTA.has(a.estado)).length ?? 0;
+  // Auditoría T-54: "por responder" es solo `abierta` (`no_reconocida` ya se
+  // respondió), y la pausa de pagos se afirma solo si hay una retención activa.
+  const alertasAbiertas = e.alertas?.filter((a) => a.estado === "abierta").length ?? 0;
+  const retenciones = e.alertas?.filter((a) => a.retencion.activa).length ?? 0;
   if (alertasAbiertas > 0) {
     tareas.push({
       id: "alertas",
       tipo: "urgente",
       etiqueta: "Urgente",
       titulo: `${plural(alertasAbiertas, "alerta de seguridad", "alertas de seguridad")} por revisar`,
-      detalle: "Hay movimientos que no calzan con lo que sueles hacer. Mientras no respondas, los pagos quedan retenidos.",
+      detalle:
+        retenciones > 0
+          ? "Hay movimientos que no calzan con lo que sueles hacer. Mientras siga la retención, tus pagos preparados y cobros automáticos quedan en pausa."
+          : "Responde cada alerta para cerrarla. Mientras esté abierta, no podrás pagar desde Pagos.",
       accion: { texto: "Revisar alertas", href: "/alertas", principal: true },
+    });
+  } else if (retenciones > 0) {
+    tareas.push({
+      id: "retencion",
+      tipo: "urgente",
+      etiqueta: "En pausa",
+      titulo: "Tu cuenta tiene una retención activa",
+      detalle: "Tus pagos preparados y cobros automáticos siguen en pausa. Levántala cuando hayas hablado con tu banco.",
+      accion: { texto: "Ver alertas", href: "/alertas", principal: true },
     });
   }
 
@@ -229,14 +248,15 @@ export function calcularResumenInicio(e: EntradaInicio): ResumenInicio {
     });
   }
 
-  const pagosListos = e.pagos?.filter((p) => p.estado === "listo").length ?? 0;
+  // Auditoría T-54: "listo" guardado no basta; cuenta solo lo que /pagos deja pagar hoy.
+  const pagosListos = e.pagos?.filter((p) => p.estado === "listo" && !p.aviso && (p.urlPago !== undefined || p.puedePagarConWallet === true)).length ?? 0;
   if (pagosListos > 0) {
     tareas.push({
       id: "pagos",
       tipo: "cobro",
       etiqueta: "Por pagar",
       titulo: `${plural(pagosListos, "pago listo", "pagos listos")} para aprobar`,
-      detalle: "Ya pasaron las verificaciones de días, boleta, riesgo y mandato. Tú decides si pagas.",
+      detalle: "Al prepararlos se revisaron días, boleta, riesgo y mandato. Míralos antes de pagar: tú decides.",
       accion: { texto: "Ver pagos", href: "/pagos", principal: false },
     });
   }
@@ -343,7 +363,9 @@ export function calcularResumenInicio(e: EntradaInicio): ResumenInicio {
     copiloto: { texto: `Retención ${e.hoy.slice(0, 4)}: ${(tasa / 100).toLocaleString("es-CL", { minimumFractionDigits: 2 })} %`, ojo: false },
     conciliacion: cuadrado ? { texto: `${plural(cuadrado.movimientos, "cuadrado", "cuadrados")} · ${cuadrado.porRevisar} por revisar`, ojo: cuadrado.porRevisar > 0 } : SIN_DATO,
     pagos: e.pagos ? { texto: pagosListos > 0 ? `${plural(pagosListos, "listo", "listos")} para pagar` : "Nada por pagar", ojo: false } : SIN_DATO,
-    alertas: e.alertas ? { texto: alertasAbiertas > 0 ? plural(alertasAbiertas, "alerta abierta", "alertas abiertas") : "Sin alertas", ojo: alertasAbiertas > 0 } : SIN_DATO,
+    alertas: e.alertas
+      ? { texto: alertasAbiertas > 0 ? plural(alertasAbiertas, "alerta abierta", "alertas abiertas") : retenciones > 0 ? "Retención activa" : "Sin alertas", ojo: alertasAbiertas > 0 || retenciones > 0 }
+      : SIN_DATO,
     finanzas: e.permisosFinanzas ? { texto: permisos > 0 ? plural(permisos, "permiso activo", "permisos activos") : "Sin permisos dados", ojo: false } : SIN_DATO,
   };
 
@@ -355,7 +377,7 @@ export function calcularResumenInicio(e: EntradaInicio): ResumenInicio {
     fisco,
     tareas,
     ultimos,
-    sinAlertasNiPagos: e.alertas && e.pagos ? alertasAbiertas === 0 && pagosListos === 0 : null,
+    sinAlertasNiPagos: e.alertas && e.pagos ? alertasAbiertas === 0 && retenciones === 0 && pagosListos === 0 : null,
     accesos,
   };
 }

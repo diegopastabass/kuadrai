@@ -29,7 +29,7 @@ function base(): EntradaInicio {
       { tipo: "F29", descripcion: "F29 de octubre", vencimiento: "2026-11-20", monto: 5_000, estado: "pagada" },
     ],
     tieneCuentaCobro: false,
-    alertas: [{ estado: "descartada" }],
+    alertas: [{ estado: "descartada", retencion: { activa: false } }],
     pagos: [],
     registrosHonorarios: [],
     permisosFinanzas: [],
@@ -76,9 +76,9 @@ describe("calcularResumenInicio", () => {
 
   it("pone primero las alertas abiertas y una obligación vencida", () => {
     const e = base();
-    e.alertas = [{ estado: "abierta" }];
+    e.alertas = [{ estado: "abierta", retencion: { activa: true } }];
     e.obligaciones = [{ tipo: "F29", descripcion: "F29 de noviembre", vencimiento: "2026-12-01", monto: 4_000, estado: "pendiente" }];
-    e.pagos = [{ estado: "listo" }];
+    e.pagos = [{ estado: "listo", urlPago: "https://des.payku.cl/x" }];
     const r = calcularResumenInicio(e);
     expect(r.tareas.slice(0, 4).map((t) => t.id)).toEqual(["alertas", "fisco-vencido", "cuenta-cobro", "pagos"]);
     expect(r.tareas.some((t) => t.id === "fisco")).toBe(false);
@@ -121,5 +121,54 @@ describe("calcularResumenInicio", () => {
     expect(r.tareas).toEqual([]);
     expect(r.frase).toBe("Todo cuadrado por ahora. Nada urgente que hacer hoy.");
     expect(r.fisco).toBeNull();
+  });
+
+  it("auditoría T-54: una alerta ya respondida no se pide revisar; la pausa se afirma solo con retención activa", () => {
+    const e = base();
+    e.alertas = [{ estado: "no_reconocida", retencion: { activa: false } }];
+    let r = calcularResumenInicio(e);
+    expect(r.tareas.some((t) => t.id === "alertas" || t.id === "retencion")).toBe(false);
+    expect(r.accesos.alertas).toEqual({ texto: "Sin alertas", ojo: false });
+
+    e.alertas = [{ estado: "no_reconocida", retencion: { activa: true } }];
+    r = calcularResumenInicio(e);
+    expect(r.tareas[0]?.id).toBe("retencion");
+    expect(r.accesos.alertas).toEqual({ texto: "Retención activa", ojo: true });
+    expect(r.sinAlertasNiPagos).toBe(false);
+
+    // Posible pago doble: abierta, sin retención. No se dice que los pagos están en pausa.
+    e.alertas = [{ estado: "abierta", retencion: { activa: false } }];
+    r = calcularResumenInicio(e);
+    expect(r.tareas[0]?.id).toBe("alertas");
+    expect(r.tareas[0]?.detalle).not.toMatch(/pausa|retenid/);
+
+    e.alertas = [{ estado: "abierta", retencion: { activa: true } }];
+    expect(calcularResumenInicio(e).tareas[0]?.detalle).toMatch(/pausa/);
+  });
+
+  it("auditoría T-54: un pago listo con aviso o sin forma de pago no cuenta como listo para aprobar", () => {
+    const e = base();
+    e.pagos = [
+      { estado: "listo", aviso: "Hay una retención activa", urlPago: "https://des.payku.cl/x" },
+      { estado: "listo" },
+      { estado: "bloqueado" },
+    ];
+    let r = calcularResumenInicio(e);
+    expect(r.tareas.some((t) => t.id === "pagos")).toBe(false);
+    expect(r.accesos.pagos.texto).toBe("Nada por pagar");
+
+    e.pagos = [{ estado: "listo", puedePagarConWallet: true }];
+    r = calcularResumenInicio(e);
+    expect(r.tareas.find((t) => t.id === "pagos")?.titulo).toBe("1 pago listo para aprobar");
+    expect(r.tareas.find((t) => t.id === "pagos")?.detalle).not.toContain("Ya pasaron");
+  });
+
+  it("auditoría T-54: si el saldo del fiado no es confiable, se muestra sin dato", () => {
+    const e = base();
+    e.libretas = [{ clienteNombre: "Josefa R.", saldo: { saldo: 7_000 }, saldoConfiable: false }];
+    const r = calcularResumenInicio(e);
+    expect(r.fiado).toBeNull();
+    expect(r.accesos.fiado.texto).toBe("Sin dato por ahora");
+    expect(r.tareas.some((t) => t.id === "fiado")).toBe(false);
   });
 });

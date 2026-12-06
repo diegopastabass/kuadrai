@@ -77,10 +77,13 @@ export async function listarRegistros(uid: string, agreementId: string): Promise
     .sort((a, b) => (a.fecha === b.fecha ? a.creadoEn - b.creadoEn : a.fecha < b.fecha ? -1 : 1));
 }
 
+/** Tope de lectura de `listarRegistrosDelUsuario` (auditoría T-54: antes no tenía). */
+export const MAX_REGISTROS_USUARIO = 1000;
+
 /** Registros de todos los acuerdos del usuario (para los resúmenes de la lista). */
 export async function listarRegistrosDelUsuario(uid: string): Promise<ServiceEntry[]> {
   const dueno = await exigirDueno(uid);
-  const snap = await firestoreAdmin().collection(COLLECTIONS.services).where("ownerUid", "==", dueno).get();
+  const snap = await firestoreAdmin().collection(COLLECTIONS.services).where("ownerUid", "==", dueno).limit(MAX_REGISTROS_USUARIO).get();
   return snap.docs.map((d) => parsear(ServiceEntrySchema, d.data())).filter((s): s is ServiceEntry => s !== null && s.ownerUid === dueno);
 }
 

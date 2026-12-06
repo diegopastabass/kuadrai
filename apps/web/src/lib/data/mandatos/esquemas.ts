@@ -53,9 +53,21 @@ export type EstadoAccionMandato =
 
 export const ESTADO_INICIAL_MANDATO: EstadoAccionMandato = { estado: "inicial" };
 
+/**
+ * Primer tramo de `nombreVisible` ("Camila · Cerámica" → "Camila") sin caracteres
+ * de control, de dirección (bidi) ni de ancho cero, que permiten suplantar un
+ * nombre a la vista. Sin recortar el largo.
+ */
+export function limpiarNombreVisible(nombreVisible: string | undefined): string {
+  return (nombreVisible ?? "")
+    .split("·")[0]!
+    .replace(/[\u0000-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "")
+    .trim();
+}
+
 /** "Diego · Desarrollador freelance" → "Diego" (solo el nombre, nada más del freelancer). */
 export function nombreCorto(nombreVisible: string | undefined): string {
-  const limpio = (nombreVisible ?? "").split("·")[0]!.replace(/[\u0000-\u001F\u007F]/g, "").trim();
+  const limpio = limpiarNombreVisible(nombreVisible);
   return (limpio || "tu prestador").slice(0, 60);
 }
 

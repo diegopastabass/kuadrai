@@ -44,7 +44,7 @@ export async function listarConsentimientos(uid: string): Promise<Consentimiento
   const base = coleccion().where("ownerUid", "==", uid).where("tipo", "==", "open_finance");
   const [recientes, activos] = await Promise.all([
     base.orderBy("creadoEn", "desc").limit(LIMITE_HISTORIAL).get(),
-    base.where("estado", "in", ["autorizado", "pendiente"]).get(),
+    base.where("estado", "in", ["autorizado", "pendiente"]).limit(LIMITE_HISTORIAL).get(),
   ]);
   const porId = new Map<string, Consent>();
   const agregar = (snap: QuerySnapshot) => {
