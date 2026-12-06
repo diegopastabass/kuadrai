@@ -53,6 +53,7 @@
 | 2026-12-06 | T-44a | b673f0c | Cuenta de cobro cifrada (AES-256-GCM, blind index, reautenticación, rechazo neutro) y contrato de wallet para frontend | auditor OK; payments-risk OK; 1351 + 118 |
 | 2026-12-06 | T-44b | a9924f9 | Adaptador PayOut solo sandbox, mock, máquina de estados con reconsulta, webhook con HMAC propio; success cierra el charge PayIn | auditor OK; payments-risk BLOQUEA → OK; 1648 + 123 |
 | 2026-12-06 | T-44c | 97b06a8 | Pagar con wallet: firma JWS 5 min de un solo uso, reautenticación, 5 verificaciones, titular = emisor, topes ($300.000 / $1.000.000 diario / primer payout $100.000 / 24 h), lock con `order` = ppId, alerta de pago doble | auditor OK; payments-risk OK; 1717 + 124 |
+| 2026-12-06 | T-44a (UI) · Landing | ab4143c, 1cb0770 | Rediseño de `/cuenta-cobro` con Astryx (plantilla settings, vista previa de lo que ve la pyme, baja con confirmación) y landing pública en `/` con el concepto «la mesa de cuadre» | Seed en emuladores; claro, oscuro y móvil; `docs/evidence/T-44a-cuenta-cobro-*.jpg` y `landing-*.jpg`; 1648 unit |
 
 ## Estado de la Fase 0
 
