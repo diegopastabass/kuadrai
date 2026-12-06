@@ -288,7 +288,7 @@ export function ppmDe(boletas: readonly BoletaResumen[]): Clp {
 
 /** Texto común de la Operación Renta (revisión tributaria T-43, Ley 21.133). */
 export const TEXTO_IMPUTACION_RENTA =
-  "En abril, lo retenido y tus PPM se usan primero para pagar tus cotizaciones previsionales (si te corresponden) y luego tu impuesto. Si sobra, el SII te lo devuelve; si falta, pagas la diferencia. Revísalo con tu contador.";
+  "En abril, lo retenido y tus PPM se usan primero para pagar tus cotizaciones previsionales (si te corresponden) y luego tu impuesto. Según tu declaración, puede quedar un saldo a pagar o a favor. Revísalo con tu contador.";
 
 /** Totales de un conjunto de boletas. */
 export function totalizar(boletas: readonly BoletaResumen[]): TotalesPeriodo {
