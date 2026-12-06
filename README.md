@@ -83,22 +83,40 @@ Al 6 de diciembre de 2026 (tarea T-60). El detalle, tarea por tarea, está en [`
 | Fiado | `/fiado` | Libreta de fiado con abonos por link de Payku |
 | Conciliación | `/conciliacion` | Motor determinista y explicable; concilia solo si el cobro está pagado, tiene referencia, el monto calza y es ≤ $300.000 |
 | Documentos SII | `/documentos`, `/boletas/nueva` | Conector SII de prueba, importación del RCV, boletas de honorarios y razón social por RUT |
-| Honorarios | `/honorarios` | Acuerdos, registro de días y confirmación del cliente por link de un solo uso (`/confirmar/[token]`) |
+| Honorarios | `/honorarios`, `/honorarios/nuevo`, `/honorarios/[id]` | Acuerdos, registro de días, confirmación del cliente por link de un solo uso (`/confirmar/[token]`) y lógica de "cobrar esta boleta" (líquido o bruto según retención, sin cobrar dos veces la misma) |
 | Copiloto tributario | `/copiloto` | Calculadora bruto ↔ líquido, quién retiene, bolsa de impuestos y calendario PPM / F29 / Renta |
 | Pagos y mandatos | `/pagos`, `/mandatos` | kuadrAI prepara el pago y la persona lo hace; mandatos firmados (JWS) con topes |
 | Wallet (PayOut) | `/cuenta-cobro` | Cuenta de cobro cifrada y PayOut **solo en sandbox**, con firma humana y reautenticación ([ADR-0008](docs/adr/0008-payout-sandbox.md)) |
 | Alertas de fraude | `/alertas` | Compras sospechosas con retención interna, pago doble y mensajes de WhatsApp sospechosos |
 | Finanzas abiertas | `/finanzas-abiertas`, `/mis-cuentas` | Consentimiento modelado según el SFA, con datos de demostración |
+| Cartolas por archivo | — | Lector de cartolas **CSV y Excel (XLSX)** que detecta el formato por el contenido, enmascara la glosa y extrae RUT y nombre de origen (sellados); guardado en servidor con consentimiento `cartola_subida` y auditoría (T-13). Faltan las Server Actions y la pantalla |
+| Modo cuadre | — | Contrato de la vista (T-15) con estados *Cuadrado*, *Por revisar*, *Sin calzar* e *Ignorado*; la pantalla todavía no existe |
 | Entender tu plata | — | Gastos por categoría, cartola explicada y deudas: lógica y contrato listos (T-47); la pantalla está en curso |
 | WhatsApp | `/api/whatsapp/webhook` | Solo con mock: vinculación por código, venta por chat y simulador en modo demo |
 | Registro de perfil | — | Del lado del servidor, **cerrado por defecto** hasta tener verificación de RUT (T-55) |
 | Landing pública | `/` | Concepto «la mesa de cuadre», con logo animado |
+| Páginas públicas | `/login`, `/pago/exitoso`, `/pago/rechazado`, `/estilo` | Ingreso, retorno desde Payku y vitrina del sistema de diseño |
+
+### Lo que sí está en el repo
+
+Verificado contra el código al 6 de diciembre de 2026:
+
+- **17 pantallas con sesión** en `apps/web/src/app/(app)/`, **5 públicas** en `(public)/` y la landing.
+- **5 route handlers** en `apps/web/src/app/api/`: `session`, `salud`, `webhooks/payku`, `payku/payout` y `whatsapp/webhook`.
+- **23 módulos de negocio** en `apps/web/src/lib/data/`: alertas, cartolas, cobros, conciliacion, confirmaciones, copiloto, cuadre, cuenta-cobro, documentos, entender, fiado, finanzas-abiertas, honorarios, inicio, mandatos, mis-cuentas, pagos, payouts, perfil, razon-social, ventas, wallet y whatsapp.
+- **Lógica pura de agentes** en `packages/agents`: venta por chat, motor de conciliación, explicador de cartola y gastos, cruce de honorarios, verificación y firma de mandatos, evaluador de pagos, detector de compras sospechosas y registro de herramientas. Los puertos `LlmPort` y de plataforma están definidos, sin implementación.
+- **Adaptadores** en `packages/integrations`, cada uno con su mock: Payku (PayIn y PayOut), SII (mock, RCV por archivo y boletas de honorarios), finanzas abiertas, razón social, WhatsApp y cartolas.
+- **Configuración chilena** en `packages/shared/src/config`: retención de honorarios por año, feriados y plazos.
+- **Unos 1.800 tests unitarios** (Vitest; 1.797 en la última corrida anotada en `PROGRESS.md`) y los tests de Security Rules de Firestore y Storage.
+- **CI** en GitHub Actions (verify, build, gitleaks, Semgrep y `pnpm audit`), hook de pre-commit con gitleaks y Dependabot.
+- **Agentes de código** para Claude Code: 8 subagentes en `.claude/agents/` (seguridad, riesgo de pagos, tributario, QA, UI, etc.) y 8 skills en `.claude/skills/`.
+- **Pitch y prototipo**: deck autocontenido ([`docs/pitch/kuadrai-pitch.html`](docs/pitch/kuadrai-pitch.html), con una copia en `index.html` de la raíz) y prototipo de baja fidelidad en [`docs/prototipo/`](docs/prototipo/).
 
 ### Todavía no construido
 
-- **Agente con modelo de lenguaje**: existe el puerto `LlmPort` en `packages/agents`, pero ningún flujo llama a un LLM. El orquestador en Cloud Functions tampoco existe (`functions/` está vacío).
-- **Verificador de comprobantes con OCR** e **ingesta de cartolas con IA**.
-- Vista **"Modo cuadre"** de la conciliación.
+- **Agente con modelo de lenguaje**: existe el puerto `LlmPort` en `packages/agents`, pero ningún flujo llama a un LLM. El orquestador en Cloud Functions tampoco existe (`functions/src/index.ts` está vacío).
+- **Verificador de comprobantes con OCR** e **ingesta de cartolas con IA** (la lectura por archivo, sin IA, ya existe) y lectura de cartolas en PDF.
+- Pantallas de **"Modo cuadre"**, de **subida de cartolas** y de **"Entender tu plata"** (sus contratos ya existen).
 - Pagos entre personas (dividir gastos, cobros grupales, alias), negociación de precios y prueba de *prompt injection*.
 - **App Check** y el primer deploy en la nube (ver [Deploy](#deploy)).
 
@@ -162,7 +180,7 @@ flowchart LR
 | `packages/agents` | Registro de herramientas, mandatos y puertos de agentes (sin dependencias de Next ni Firebase) |
 | `packages/shared` | Esquemas Zod, tipos, puertos y reglas de dominio |
 | `packages/crypto` | Cifrado de campos (AES-256-GCM), índice ciego, auditoría encadenada y `EnvKeyWrapper` |
-| `packages/integrations` | Adaptadores de Payku (PayIn y PayOut sandbox), SII, finanzas abiertas y WhatsApp, cada uno con su mock |
+| `packages/integrations` | Adaptadores de Payku (PayIn y PayOut sandbox), SII, finanzas abiertas, razón social y WhatsApp, cada uno con su mock, y lector de cartolas CSV/XLSX |
 | `packages/seed` | Datos de demo 100 % sintéticos, para emuladores y para el proyecto real (`seed:remoto`) |
 | `functions` | Reservado para Cloud Functions; vacío por ahora |
 | `tests/rules` | Tests de Security Rules en el emulador |
@@ -195,17 +213,69 @@ Logo, paleta Gruvbox · Aqua y tokens CSS en [`brand/`](brand/) (guía en [`bran
 ## Estructura del repo
 
 ```
-apps/web/
-  src/app/(app)/      páginas con sesión (Inicio, cobros, conciliación, honorarios…)
-  src/app/(public)/   login, /pago/*, /confirmar/[token] y /estilo
-  src/app/api/        route handlers: sesión, salud y webhooks de Payku y WhatsApp
-  src/lib/data/       lógica de negocio por módulo (acciones, esquemas y repositorios)
-packages/             agents · shared · crypto · integrations · seed
-tests/                rules (Security Rules) · e2e (Playwright)
-harness/              verify.sh, hooks de los agentes de código, evals y fixtures
-docs/                 ADR, specs, guías de deploy y contratos para el frontend
-brand/                logos, tokens CSS y animaciones
-deploy/render/        plantilla de variables y script de secretos
+kuadrai/
+├── apps/
+│   └── web/                          App Next.js 16.5 (Astryx)
+│       ├── public/brand/             logos servidos por la web
+│       └── src/
+│           ├── app/
+│           │   ├── page.tsx          landing pública «la mesa de cuadre»
+│           │   ├── (app)/            pantallas con sesión
+│           │   │   ├── dashboard/        Inicio
+│           │   │   ├── cobros/           links de Payku y su estado
+│           │   │   ├── ventas/           venta por chat
+│           │   │   ├── fiado/            libreta de fiado
+│           │   │   ├── conciliacion/     motor explicable
+│           │   │   ├── documentos/       SII y RCV
+│           │   │   ├── boletas/nueva/    boleta de honorarios
+│           │   │   ├── honorarios/       acuerdos, nuevo y [id]
+│           │   │   ├── copiloto/         copiloto tributario
+│           │   │   ├── pagos/            pagos preparados
+│           │   │   ├── mandatos/         mandatos firmados
+│           │   │   ├── cuenta-cobro/     wallet y PayOut sandbox
+│           │   │   ├── alertas/          antifraude
+│           │   │   ├── finanzas-abiertas/
+│           │   │   └── mis-cuentas/
+│           │   ├── (public)/         login, estilo, pago/exitoso, pago/rechazado y confirmar/[token]
+│           │   └── api/              session, salud, webhooks/payku, payku/payout y whatsapp/webhook
+│           ├── components/           brand, ingreso y razon-social
+│           ├── lib/
+│           │   ├── auth/  audit/  crypto/  firebase/
+│           │   └── data/             lógica de negocio por módulo (23 módulos: tipos, esquemas,
+│           │                         acciones, consultas y tests)
+│           ├── styles/  themes/      estilos y tema kuadrAI de Astryx
+│           ├── test/                 dobles para tests (Firestore en memoria)
+│           └── proxy.ts              protección de rutas con sesión
+├── packages/
+│   ├── agents/       lógica pura: cobro, conciliacion, explicador, honorarios, mandatos,
+│   │                 pagos, riesgo, tools (registro) y ports (LlmPort, plataforma)
+│   ├── shared/       esquemas Zod, colecciones, RUT, dinero y config (retención, feriados, plazos)
+│   ├── crypto/       AES-256-GCM por campo, índice ciego, HMAC, auditoría encadenada, KEK
+│   ├── integrations/ payku, sii, open-finance, razon-social, whatsapp y cartola (con mocks)
+│   └── seed/         datos 100 % sintéticos y CLI para emuladores y proyecto remoto
+├── functions/        Cloud Functions (reservado, vacío)
+├── tests/
+│   ├── rules/        Security Rules de Firestore y Storage
+│   └── e2e/          smoke con Playwright
+├── harness/          verify.sh, hooks de los agentes (guard y post-edit), evals y fixtures
+├── docs/
+│   ├── adr/          decisiones 0001, 0006, 0007, 0008, 0009 y 0010
+│   ├── specs/        requerimientos.md (SRS) y mvp/design.md
+│   ├── pitch/        deck de presentación
+│   ├── prototipo/    prototipo de baja fidelidad
+│   ├── evidence/     capturas de cada tarea
+│   └── *.md          Payku, tributario, legal, open finance, deploy y contratos de frontend
+├── brand/            logos, animaciones, PNG, tokens.css y build.py
+├── deploy/render/    plantilla de variables y script de secretos
+├── .claude/          8 subagentes, 8 skills, hooks y launch.json
+├── .kiro/steering/   contexto de producto, estructura y tecnología
+├── .github/          CI (workflows/ci.yml) y Dependabot
+├── .githooks/        pre-commit con gitleaks
+├── index.html        copia del deck de pitch
+├── AGENTS.md  CLAUDE.md  PROGRESS.md  Stack-Tecnologico.md  MCPs-y-skills-hackathon-fintech.md
+├── firebase.json  firestore.rules  firestore.indexes.json  storage.rules  .firebaserc
+├── render.yaml       Blueprint de Render
+└── package.json  pnpm-workspace.yaml  tsconfig.base.json  vitest.config.ts  playwright.config.ts
 ```
 
 El trabajo se reparte en dos carriles sobre `main`: **D** (frontend) y **B** (lógica de negocio). B publica primero el contrato de cada módulo (`lib/data/<módulo>/tipos.ts` o `esquemas.ts`) y D construye contra él. Las reglas completas del equipo, incluidas las reglas de dinero y datos, están en [`AGENTS.md`](AGENTS.md).
@@ -247,8 +317,9 @@ Firebase App Hosting ([`docs/deploy.md`](docs/deploy.md)) queda documentado como
 | Payku | [`payku.md`](docs/payku.md), [`payku-urls.md`](docs/payku-urls.md), [`payku-wallet.md`](docs/payku-wallet.md), [`payku-payout-cl.md`](docs/payku-payout-cl.md) |
 | Dominio chileno | [`tributario-cl.md`](docs/tributario-cl.md), [`open-finance.md`](docs/open-finance.md), [`marco-legal-chile.md`](docs/marco-legal-chile.md) |
 | Contratos para el frontend | [`wallet-frontend.md`](docs/wallet-frontend.md), [`whatsapp-frontend.md`](docs/whatsapp-frontend.md), [`entender-frontend.md`](docs/entender-frontend.md), [`registro-frontend.md`](docs/registro-frontend.md), [`comprobante-frontend.md`](docs/comprobante-frontend.md) |
-| Diseño | [`design-system.md`](docs/design-system.md), [`docs/prototipo/`](docs/prototipo/) |
-| Deploy y pruebas | [`deploy-render.md`](docs/deploy-render.md), [`deploy.md`](docs/deploy.md), [`e2e.md`](docs/e2e.md) |
+| Diseño y pitch | [`design-system.md`](docs/design-system.md), [`docs/prototipo/`](docs/prototipo/), [`docs/pitch/kuadrai-pitch.html`](docs/pitch/kuadrai-pitch.html) |
+| Deploy y pruebas | [`deploy-render.md`](docs/deploy-render.md), [`deploy.md`](docs/deploy.md), [`setup-gcp.md`](docs/setup-gcp.md), [`e2e.md`](docs/e2e.md) |
+| Stack y trabajo con agentes | [`Stack-Tecnologico.md`](Stack-Tecnologico.md), [`MCPs-y-skills-hackathon-fintech.md`](MCPs-y-skills-hackathon-fintech.md), [`ecosistema-multiagentico.md`](docs/ecosistema-multiagentico.md), [`prompt-claude-code.md`](docs/prompt-claude-code.md), [`prompt-agente-verificador.md`](docs/prompt-agente-verificador.md) |
 
 ## Equipo
 
