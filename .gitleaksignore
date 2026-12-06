@@ -1,0 +1,8 @@
+# Falsos positivos revisados: valores ficticios en tests, no son credenciales.
+# Se ignora solo la huella exacta (commit:archivo:regla:línea). No agregar rutas ni carpetas.
+
+# JWT sintético armado a mano para el test de /api/session.
+ff7d6e9d5f4e6adaf3b772e069da4a107ec24c4f:apps/web/src/app/api/session/route.test.ts:generic-api-key:32
+
+# Valor ficticio para stubEnv en el test de acciones de cobros.
+132a60dddc73fa369737e2085fd619166262d83a:apps/web/src/lib/data/cobros/acciones.test.ts:generic-api-key:324
