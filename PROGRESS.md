@@ -50,6 +50,9 @@
 | 2026-12-06 | ADR-0008 | (este) | PayOut de la wallet solo en sandbox con firma humana y datos bancarios AES-256-GCM; contratos `payoutAccounts`/`payouts`/`idempotency` (solo servidor) y `authTimeS` en la sesión | Decisión del líder |
 | 2026-12-06 | Ronda 3 | 9f5e27d, d1469a0, (este) | Auditoría ronda 3: I-1 máximo diario $2.000.000 por destinatario en pagos preparados (falla cerrado, pago listo → pagado_por_usuario al pagarse); I-2 reglas de colecciones solo de servidor con get/list/set; fiado descuenta el link en creación; venta por chat no repite cobro con una reserva vencida; aviso de link activo en conciliación | payments-risk OK (4 hallazgos corregidos), security-review sin hallazgos, 1351 unit; reglas sin correr en local (sin Java) |
 | 2026-12-06 | Equipo | (este) | Reparto en `AGENTS.md`: carril D (frontend, Diego) y carril B (lógica de negocio, Ricardo) en paralelo sobre `main`, con contrato primero y carpetas por dueño | Acordado con el equipo |
+| 2026-12-06 | T-44a | b673f0c | Cuenta de cobro cifrada (AES-256-GCM, blind index, reautenticación, rechazo neutro) y contrato de wallet para frontend | auditor OK; payments-risk OK; 1351 + 118 |
+| 2026-12-06 | T-44b | a9924f9 | Adaptador PayOut solo sandbox, mock, máquina de estados con reconsulta, webhook con HMAC propio; success cierra el charge PayIn | auditor OK; payments-risk BLOQUEA → OK; 1648 + 123 |
+| 2026-12-06 | T-44c | 97b06a8 | Pagar con wallet: firma JWS 5 min de un solo uso, reautenticación, 5 verificaciones, titular = emisor, topes ($300.000 / $1.000.000 diario / primer payout $100.000 / 24 h), lock con `order` = ppId, alerta de pago doble | auditor OK; payments-risk OK; 1717 + 124 |
 
 ## Estado de la Fase 0
 
@@ -160,7 +163,9 @@ Pedidos de la organización: SII más simple para el prestador de servicios, "ll
 ### T-43 Mis cuentas ✔
 - Vista simple: cuánto ganaste, cuánto te retuvieron, cuánto te deben, qué viene (F29/PPM, Operación Renta) y glosario. Aviso de que no es asesoría tributaria.
 
-### Wallet de Payku: PayOut en sandbox (ADR-0008, en curso)
+### Wallet de Payku: PayOut en sandbox (ADR-0008) ✔ backend
+- Integrado: T-44a b673f0c, T-44b a9924f9, T-44c 97b06a8. Interfaz en carril D contra `lib/data/wallet/tipos.ts` y `docs/wallet-frontend.md`. Seguimiento T-44d en curso (alerta PayIn en la misma transacción, link oculto también para quien cobra, redacción en el envío, correo sintético).
+- Por confirmar en sandbox: receta de `Sign`, forma de la respuesta del GET (`status` vs `data.status`) y si trae `amount`. `emisorRutIndex` solo lo escribe el seed: fuera de la demo, todo pago con wallet se rechaza con `titular_no_coincide` hasta que lo escriba el conector SII/RCV.
 - La guía del sponsor (2026-12-05) pide PayIn y PayOut solo en sandbox. Decisión del líder: pagar con wallet (ideas 1, 2 y 4): "Pagar con wallet" en pagos preparados, cuenta de cobro que registra el receptor (AES-256-GCM, blind index, titular = emisor de la boleta) y firma humana de 5 min con reautenticación. Campos de Chile en `docs/payku-payout-cl.md` (firma `Sign` del payout por confirmar en sandbox).
 - Fichas: **T-44a** cuenta de cobro cifrada (`lib/data/cuenta-cobro/**`, `app/(app)/cuenta-cobro/**`); **T-44b** adaptador PayOut sandbox + webhook (`packages/integrations/src/payku/payout*`, `app/api/payku/payout/**`); **T-44c** "Pagar con wallet" + firma humana (después de 44a/44b).
 
