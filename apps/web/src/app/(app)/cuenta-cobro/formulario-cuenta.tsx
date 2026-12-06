@@ -4,6 +4,8 @@ import { startTransition, useActionState, useState } from "react";
 import { esRutValido } from "@kuadrai/shared";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Grid } from "@astryxdesign/core/Grid";
 import { Link } from "@astryxdesign/core/Link";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Stack } from "@astryxdesign/core/Stack";
@@ -18,6 +20,7 @@ import {
   MAX_DIGITOS_CUENTA,
   MAX_DIGITOS_CUENTA_BANCO_ESTADO,
   MIN_DIGITOS_CUENTA,
+  textoCuenta,
   URL_REAUTENTICAR,
   type CampoCuenta,
   type EstadoCuentaCobro,
@@ -85,20 +88,33 @@ export function FormularioCuenta({ hayCuenta }: { hayCuenta: boolean }) {
     startTransition(() => accion({ bancoCodigo, tipoCuenta, numeroCuenta: numero, titularNombre, titularRut }));
   }
 
+  // Vista previa: lo mismo que verá la pyme (banco, tipo y últimos 4), nunca el número completo.
+  const banco = BANCOS.find((b) => b.codigo === bancoCodigo);
+  const digitos = limpiarNumeroCuenta(numeroCuenta);
+  const vistaPrevia =
+    banco && tipoCuenta && digitos.length >= MIN_DIGITOS_CUENTA && /^\d+$/.test(digitos)
+      ? textoCuenta({
+          bancoNombre: banco.nombre,
+          ultimos4: digitos.slice(-4),
+          tipoEtiqueta: ETIQUETAS_TIPO_CUENTA[tipoCuenta as keyof typeof ETIQUETAS_TIPO_CUENTA].corta,
+        })
+      : null;
+
   return (
-    <Stack gap={4} hAlign="stretch">
+    <Stack gap={5} hAlign="stretch">
       {estado.estado === "reautenticar" ? <AvisoReautenticar mensaje={estado.mensaje} /> : null}
       {estado.estado === "error" ? <Banner status="error" role="alert" title={estado.mensaje} collapsible={false} /> : null}
       {estado.estado === "ok" ? <Banner status="success" role="status" title={estado.mensaje} collapsible={false} /> : null}
-      <Stack direction="horizontal" gap={3} wrap="wrap">
+
+      <Grid columns={{ minWidth: 200, max: 2 }} gap={4}>
         <Selector
           label="Banco"
           placeholder="Elige tu banco"
           options={OPCIONES_BANCO}
           value={bancoCodigo}
           onChange={(v) => setBancoCodigo(v ?? undefined)}
-          size="lg"
           isRequired
+          isReadOnly={enviando}
           status={status("bancoCodigo")}
         />
         <Selector
@@ -107,11 +123,11 @@ export function FormularioCuenta({ hayCuenta }: { hayCuenta: boolean }) {
           options={OPCIONES_TIPO}
           value={tipoCuenta}
           onChange={(v) => setTipoCuenta(v ?? undefined)}
-          size="lg"
           isRequired
+          isReadOnly={enviando}
           status={status("tipoCuenta")}
         />
-      </Stack>
+      </Grid>
       <TextInput
         label="Número de cuenta"
         description={`Solo dígitos, hasta ${maxDigitos}.`}
@@ -121,37 +137,48 @@ export function FormularioCuenta({ hayCuenta }: { hayCuenta: boolean }) {
         hasSpellCheck={false}
         value={numeroCuenta}
         onChange={setNumeroCuenta}
-        size="lg"
         isRequired
         isReadOnly={enviando}
         status={status("numeroCuenta")}
       />
-      <TextInput
-        label="Nombre del titular"
-        description="Como aparece en tu banco. La cuenta tiene que estar a tu nombre."
-        autoComplete="name"
-        value={titularNombre}
-        onChange={setTitularNombre}
-        size="lg"
-        isRequired
-        isReadOnly={enviando}
-        status={status("titularNombre")}
-      />
-      <TextInput
-        label="RUT del titular"
-        description="Tu RUT, con dígito verificador. Por ejemplo: 12.345.678-5."
-        autoComplete="off"
-        hasAutoCorrect={false}
-        value={titularRut}
-        onChange={setTitularRut}
-        size="lg"
-        isRequired
-        isReadOnly={enviando}
-        status={status("titularRut")}
-      />
-      <Text type="supporting" color="secondary">
-        Guardamos estos datos cifrados. La pyme que te paga nunca los ve: solo ve el banco y los últimos 4 dígitos.
-      </Text>
+      <Grid columns={{ minWidth: 200, max: 2 }} gap={4}>
+        <TextInput
+          label="Nombre del titular"
+          description="Como aparece en tu banco."
+          autoComplete="name"
+          value={titularNombre}
+          onChange={setTitularNombre}
+          isRequired
+          isReadOnly={enviando}
+          status={status("titularNombre")}
+        />
+        <TextInput
+          label="RUT del titular"
+          description="Con dígito verificador, por ejemplo 12.345.678-5."
+          autoComplete="off"
+          hasAutoCorrect={false}
+          hasSpellCheck={false}
+          value={titularRut}
+          onChange={setTitularRut}
+          isRequired
+          isReadOnly={enviando}
+          status={status("titularRut")}
+        />
+      </Grid>
+
+      <Card variant="muted" padding={4}>
+        <Stack gap={1}>
+          <Text type="label">Así verá tu cuenta la pyme</Text>
+          {vistaPrevia ? (
+            <Text className="k-num" hasTabularNumbers>
+              {vistaPrevia}
+            </Text>
+          ) : (
+            <Text type="supporting">Elige banco y tipo, y escribe el número para ver la vista previa.</Text>
+          )}
+        </Stack>
+      </Card>
+
       <Stack hAlign="start">
         <Button label={hayCuenta ? "Reemplazar mi cuenta" : "Guardar mi cuenta"} variant="primary" size="lg" isLoading={enviando} onClick={enviar} />
       </Stack>
