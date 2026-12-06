@@ -1,0 +1,232 @@
+/*
+ * Modo cuadre (T-15): tres carriles con las líneas de match dibujadas en un SVG
+ * por debajo de las tarjetas. Solo geometría y trazos: el resto es Astryx.
+ * Colores siempre de tokens del tema kuadrAI (Gruvbox · Aqua).
+ */
+
+.tablero {
+  position: relative;
+  isolation: isolate;
+}
+
+.lineas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.carriles {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: clamp(40px, 6cqw, 88px);
+  align-items: start;
+  /* Las líneas reciben el clic en los espacios entre tarjetas. */
+  pointer-events: none;
+}
+
+.carril {
+  pointer-events: none;
+}
+
+.nodo {
+  pointer-events: auto;
+  border-radius: var(--radius-container);
+  transition:
+    opacity 180ms var(--ease-out),
+    box-shadow 180ms var(--ease-out);
+}
+
+.nodoAtenuado {
+  opacity: 0.35;
+}
+
+.nodoResaltado {
+  box-shadow: 0 0 0 2px var(--color-accent);
+}
+
+.encabezadoCarril {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--color-background-body);
+  border-bottom: 2px solid var(--color-border);
+  pointer-events: auto;
+}
+
+/* ------------------------------------------------------------ Líneas */
+
+.linea {
+  fill: none;
+  stroke-linecap: round;
+  pointer-events: none;
+  transition:
+    opacity 180ms var(--ease-out),
+    stroke-width 180ms var(--ease-out);
+}
+
+/* Trazo ancho e invisible encima de cada línea: hace fácil el clic y el hover. */
+.lineaZona {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16px;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.lineaConfirmada {
+  stroke: var(--color-accent);
+}
+
+.lineaPropuesta {
+  stroke: var(--color-accent);
+  stroke-dasharray: 8 6;
+}
+
+.lineaRevision {
+  stroke: var(--color-warning);
+  stroke-dasharray: 3 6;
+}
+
+.lineaRechazada {
+  stroke: var(--color-text-secondary);
+  stroke-dasharray: 2 6;
+  opacity: 0.5;
+}
+
+.lineaRelacion {
+  stroke: var(--color-border-emphasized);
+  stroke-dasharray: 1 6;
+  stroke-width: 2px;
+}
+
+.lineaAtenuada {
+  opacity: 0.12;
+}
+
+.lineaSeleccionada {
+  filter: drop-shadow(0 0 3px var(--color-accent));
+}
+
+.insignia {
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.puntoConfianza {
+  fill: var(--color-background-body);
+  stroke-width: 2px;
+}
+
+.textoConfianza {
+  font-family: var(--font-family-code);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  fill: var(--color-text-primary);
+  pointer-events: none;
+}
+
+/* Al confirmar, la línea se "cose": se dibuja de punta a punta (mismo gesto del logo). */
+@keyframes coser {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.lineaCosiendo {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: coser 700ms var(--ease-out) both;
+}
+
+@keyframes sellar {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
+.sello {
+  display: inline-flex;
+  animation: sellar 240ms var(--ease-out) both;
+}
+
+/* Conexiones en texto: solo cuando los carriles se apilan y no hay líneas. */
+.soloAngosto {
+  display: none;
+}
+
+
+
+@media (prefers-reduced-motion: reduce) {
+  .lineaCosiendo,
+  .sello {
+    animation: none;
+  }
+
+  .nodo,
+  .linea {
+    transition: none;
+  }
+}
+
+/* ------------------------------------------------------------ Distribución: tablero + panel lateral
+   Según el ancho disponible (container queries), no el de la pantalla: el menú lateral ocupa espacio. */
+
+.zonaCuadre {
+  container-type: inline-size;
+  container-name: cuadre;
+}
+
+.distribucion {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 32px;
+  align-items: start;
+}
+
+.panelLateral {
+  position: sticky;
+  top: 16px;
+  scroll-margin-top: 16px;
+}
+
+.tablero {
+  container-type: inline-size;
+  container-name: tablero;
+}
+
+@container cuadre (max-width: 1239px) {
+  .distribucion {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .panelLateral {
+    position: static;
+  }
+}
+
+/* Angosto: los carriles se apilan y las líneas se reemplazan por texto en cada tarjeta. */
+@container tablero (max-width: 759px) {
+  .carriles {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 32px;
+  }
+
+  .lineas {
+    display: none;
+  }
+
+  .soloAngosto {
+    display: flex;
+  }
+}
