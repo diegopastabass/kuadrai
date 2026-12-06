@@ -34,7 +34,7 @@ import { detectarComprasSospechosas, severidadDe } from "../../agents/src/riesgo
 import { verificarMandato } from "../../agents/src/mandatos/verificar";
 import { derivarClaveMandato, evaluarPagoPreparado, verificarFirmaMandato } from "../../agents/src/pagos";
 import { PEPPER_TOKENS_DEMO } from "./credenciales-demo";
-import { generarSeed, idCuentaCobroSeed, indiceCuentaBancaria, indiceRut, indiceTelefono, TELEFONO_WHATSAPP_DEMO } from "./generar";
+import { generarSeed, ID_CONSENT_ENTENDER_CAMILA, idCuentaCobroSeed, indiceCuentaBancaria, indiceRut, indiceTelefono, TELEFONO_WHATSAPP_DEMO } from "./generar";
 import { esRutSintetico } from "./rut-sintetico";
 import { conteosPorColeccion, type Seed } from "./tipos";
 import { calcularRetencion, panSinteticoInvalido, pasaLuhn, tasaRetencionBp } from "./util";
@@ -413,5 +413,20 @@ describe("WhatsApp simulado del seed (T-45)", () => {
     const crudo = JSON.stringify(seed.documentos.filter((d) => d.coleccion.startsWith("wa")));
     expect(crudo).not.toContain("56900007777");
     expect(crudo).not.toContain("Hola");
+  });
+});
+
+describe("Entender mi plata del seed (T-47)", () => {
+  it("Camila tiene un consentimiento de finanzas abiertas vigente, con plazo, para explicar sus gastos", async () => {
+    const { seed } = await correr();
+    const c = ConsentSchema.parse(docs(seed, COLLECTIONS.consents).find((d) => d.id === ID_CONSENT_ENTENDER_CAMILA));
+    expect(c).toMatchObject({ ownerUid: "seed-camila", tipo: "open_finance", estado: "autorizado", institucion: "Banco Demo (mock)" });
+    expect(c.finalidad).toBe("Explicarte en lenguaje simple en qué se te va la plata.");
+    expect(c.datos).toEqual(expect.arrayContaining(["transacciones", "saldos"]));
+    expect(ID_CONSENT_ENTENDER_CAMILA).toMatch(/^of-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    // Con plazo (no de un solo uso): vence después de hoy y no el mismo día en que se otorgó.
+    expect(c.vigenteHasta > "2026-12-05").toBe(true);
+    // No agrega movimientos bancarios: la cartola de la demo la entrega el mock de finanzas abiertas.
+    expect(conteosPorColeccion(seed)[COLLECTIONS.bankMovements]).toBe(30);
   });
 });

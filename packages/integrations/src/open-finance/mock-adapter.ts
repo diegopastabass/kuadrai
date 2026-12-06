@@ -10,6 +10,7 @@ import {
   type SaldoCuenta,
   type TitularCuenta,
 } from "@kuadrai/shared";
+import { CARTOLA_DEMO, fechaMovimientoDemo } from "./cartola-demo";
 
 /**
  * Finanzas abiertas en modo demostración (§6.6, docs/open-finance.md).
@@ -51,31 +52,11 @@ export function fechaSantiago(instante: Date): string {
   return FORMATO_FECHA_SANTIAGO.format(instante);
 }
 
-function sumarDias(fecha: string, dias: number): string {
-  const d = new Date(`${fecha}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + dias);
-  return d.toISOString().slice(0, 10);
-}
-
 /** Cuentas sintéticas: solo los últimos 4 dígitos, nunca el número completo. */
 const CUENTAS = [
   { cuentaId: "mock-cta-corriente", cuentaEnmascarada: "****1234", tipo: "corriente", disponible: 1_284_350, contable: 1_310_350 },
   { cuentaId: "mock-cta-vista", cuentaEnmascarada: "****5678", tipo: "vista", disponible: 96_400, contable: 96_400 },
 ] as const;
-
-/** Movimientos sintéticos relativos a "hoy" (días hacia atrás). Glosas sin RUT ni cuentas. */
-const MOVIMIENTOS: ReadonlyArray<{ diasAtras: number; cuentaId: string; monto: number; glosa: string }> = [
-  { diasAtras: 1, cuentaId: "mock-cta-corriente", monto: 508_500, glosa: "Transferencia recibida · cliente ****" },
-  { diasAtras: 2, cuentaId: "mock-cta-corriente", monto: -45_990, glosa: "Pago proveedor · insumos" },
-  { diasAtras: 4, cuentaId: "mock-cta-vista", monto: -18_750, glosa: "Compra supermercado" },
-  { diasAtras: 6, cuentaId: "mock-cta-corriente", monto: 120_000, glosa: "Abono link de cobro" },
-  { diasAtras: 9, cuentaId: "mock-cta-corriente", monto: -3_990, glosa: "Comisión mantención cuenta" },
-  { diasAtras: 12, cuentaId: "mock-cta-vista", monto: -32_400, glosa: "Pago cuenta de luz" },
-  { diasAtras: 15, cuentaId: "mock-cta-corriente", monto: 350_000, glosa: "Transferencia recibida · cliente ****" },
-  { diasAtras: 21, cuentaId: "mock-cta-corriente", monto: -91_500, glosa: "Pago impuestos mensuales" },
-  { diasAtras: 27, cuentaId: "mock-cta-vista", monto: 60_000, glosa: "Traspaso entre cuentas propias" },
-  { diasAtras: 40, cuentaId: "mock-cta-corriente", monto: -250_000, glosa: "Pago arriendo local" },
-];
 
 export class MockOpenFinanceAdapter implements OpenFinanceProvider {
   readonly nombre = "mock" as const;
@@ -99,14 +80,13 @@ export class MockOpenFinanceAdapter implements OpenFinanceProvider {
     if (d > h) throw new RangeError("Rango de fechas inválido: `desde` es posterior a `hasta`");
     await this.exigir(consentId, "transacciones");
     const hoy = fechaSantiago(this.reloj());
-    return MOVIMIENTOS.map((m) =>
-      MovimientoCuentaSchema.parse({
-        cuentaId: m.cuentaId,
-        fecha: sumarDias(hoy, -m.diasAtras),
-        monto: m.monto,
-        glosaEnmascarada: m.glosa,
-      }),
-    ).filter((m) => m.fecha >= d && m.fecha <= h);
+    const movimientos: MovimientoCuenta[] = [];
+    for (const m of CARTOLA_DEMO) {
+      const fecha = fechaMovimientoDemo(m, hoy);
+      if (fecha === null || fecha < d || fecha > h) continue;
+      movimientos.push(MovimientoCuentaSchema.parse({ cuentaId: m.cuentaId, fecha, monto: m.monto, glosaEnmascarada: m.glosa }));
+    }
+    return movimientos;
   }
 
   async obtenerTitular(consentId: string): Promise<TitularCuenta> {

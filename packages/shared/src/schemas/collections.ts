@@ -58,6 +58,9 @@ export const COLLECTIONS = {
   waEventos: "waEventos",
   /** Propuestas de venta por WhatsApp con token de un solo uso (hash, TTL 10 min): solo servidor. */
   waPropuestas: "waPropuestas",
+  // Entender mi plata (T-47)
+  /** Reglas propias de categoría de gastos, expenseRules/{uid}_{claveRegla}: solo servidor (sin glosas en claro). */
+  expenseRules: "expenseRules",
 } as const;
 
 export type CollectionName = (typeof COLLECTIONS)[keyof typeof COLLECTIONS];
@@ -105,4 +108,5 @@ export const SERVER_ONLY_COLLECTIONS = [
   COLLECTIONS.waMensajes,
   COLLECTIONS.waEventos,
   COLLECTIONS.waPropuestas,
+  COLLECTIONS.expenseRules,
 ] as const;

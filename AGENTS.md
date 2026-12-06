@@ -25,10 +25,10 @@
 | | Cuentas mula | Puntaje explicable de señales | 🟨 |
 | | WhatsApp | Urgencia / cuenta nueva / comprobantes falsos | ✅ |
 | | Prompt injection | PDF malicioso bloqueado por el mandato, con test | ⬜ |
-| Entender tu propia plata | Gastos | Agente Explicador por categoría | ⬜ |
-| | Deudas | Tributarias, fiado y lo que debo en un lugar | 🟨 |
+| Entender tu propia plata | Gastos | Agente Explicador por categoría | 🟨 lógica y contrato (T-47); falta pantalla |
+| | Deudas | Tributarias, fiado y lo que debo en un lugar | 🟨 lógica y contrato (T-47); falta pantalla |
 | | Ahorro | Metas + bolsa de impuestos | 🟨 |
-| | Lectura de cartolas | Cartola explicada en lenguaje simple | ⬜ |
+| | Lectura de cartolas | Cartola explicada en lenguaje simple | 🟨 lógica y contrato (T-47); falta pantalla |
 | Infraestructura financiera | Conciliación | Motor explicable + "Modo cuadre" | 🟨 motor listo; falta la vista "Modo cuadre" |
 | | Finanzas abiertas | `OpenFinanceProvider` + consentimiento modelado según SFA | ✅ |
 | | APIs de cobro y pago | Payku PayIn + webhooks; kuadrAI prepara, la persona paga | ✅ |

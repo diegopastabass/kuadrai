@@ -11,3 +11,4 @@ export * from "./cobro";
 export * from "./conciliacion/motor";
 export * from "./pagos";
 export * from "./honorarios/cruce";
+export * from "./explicador";

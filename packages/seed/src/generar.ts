@@ -896,5 +896,25 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
     });
   }
 
+  // ---------------------------------------------------------------- Entender mi plata (T-47)
+  // Camila autorizó leer sus saldos y movimientos para "explicar en qué se le va la plata". Los
+  // movimientos de la demo (dos meses completos + el mes en curso, 100 % sintéticos) los entrega
+  // el mock de finanzas abiertas (`CARTOLA_DEMO` en @kuadrai/integrations/open-finance): el seed
+  // solo deja el consentimiento, que es la puerta de entrada. No usa el PRNG.
+  acc.agregar(COLLECTIONS.consents, ConsentSchema, {
+    ...base(ID_CONSENT_ENTENDER_CAMILA, UIDS.camila, -10),
+    tipo: "open_finance",
+    // = INSTITUCION_MOCK y FINALIDADES.explicar de apps/web/src/lib/data/finanzas-abiertas/catalogo.ts.
+    institucion: "Banco Demo (mock)",
+    finalidad: "Explicarte en lenguaje simple en qué se te va la plata.",
+    datos: ["saldos", "transacciones"],
+    vigenteHasta: f(80),
+    estado: "autorizado",
+    otorgadoEn: t(-10),
+  });
+
   return { usuarios, documentos: acc.docs };
 }
+
+/** Consentimiento de finanzas abiertas de Camila para /entender (`of-` + UUID, como exige el servidor). */
+export const ID_CONSENT_ENTENDER_CAMILA = "of-5eed0000-0000-4000-8000-00000000ca01";

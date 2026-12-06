@@ -8,3 +8,4 @@ export {
   type VerificadorConsentimiento,
 } from "./mock-adapter";
 export { ConsentimientoInvalidoError } from "@kuadrai/shared";
+export { CARTOLA_DEMO, fechaMovimientoDemo, type MovimientoDemo } from "./cartola-demo";

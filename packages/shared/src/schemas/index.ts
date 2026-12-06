@@ -9,3 +9,4 @@ export * from "./audit";
 export * from "./riesgo";
 export * from "./payout";
 export * from "./whatsapp";
+export * from "./entender";
