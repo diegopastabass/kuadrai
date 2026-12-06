@@ -188,6 +188,18 @@ describe("idempotencia de confirmarVenta", () => {
     expect(h.crear).toHaveBeenCalledTimes(2);
   });
 
+  it("una reserva vencida sin resultado no crea un segundo cobro con la misma key", async () => {
+    const key = randomUUID();
+    // Intento anterior que reservó y no alcanzó a marcar "listo" (el cobro pudo crearse).
+    h.fs.sembrar("idempotency", `u-cami_${key}`, { ownerUid: "u-cami", ambito: "venta_chat", estado: "reservado", creadoEn: 0, hasta: 1 });
+    const r = await confirmarVenta({ mensaje: MENSAJE, emailComprador: "a@b.cl", idempotencyKey: key });
+    expect(r).toMatchObject({ ok: false });
+    expect(!r.ok && r.mensaje).toMatch(/Revisa tus ventas/);
+    expect(h.crear).not.toHaveBeenCalled();
+    // Con una key nueva (volver a escribir la venta) sí se puede.
+    expect((await confirmarVenta({ mensaje: MENSAJE, emailComprador: "a@b.cl", idempotencyKey: randomUUID() })).ok).toBe(true);
+  });
+
   it("sin key válida no crea cobros", async () => {
     expect(await confirmarVenta({ mensaje: MENSAJE, emailComprador: "a@b.cl", idempotencyKey: "x" })).toMatchObject({ ok: false });
     expect(h.crear).not.toHaveBeenCalled();

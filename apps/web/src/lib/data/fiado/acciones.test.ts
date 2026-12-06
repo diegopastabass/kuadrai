@@ -366,6 +366,40 @@ describe("reserva de Cobrar con link", () => {
     expect((await cobrarFiadoConLink(null, formulario(campos))).ok).toBe(true);
   });
 
+  it("un abono en efectivo mientras se crea un link descuenta lo reservado", async () => {
+    const d = diferido();
+    let llamado!: () => void;
+    const enPayku = new Promise<void>((r) => (llamado = r));
+    h.crear.mockImplementation(async () => {
+      llamado();
+      await d.promesa;
+      return { ok: true, cobro: { id: "chg-a", referencia: "KUA-AAAAAA", url: "https://des.payku.cl/a" } };
+    });
+    // Debe 15.000 (20.000 − 5.000 pagado). El link reserva 10.000 → máximo 5.000 en efectivo.
+    const link = cobrarFiadoConLink(null, formulario({ ledgerId: "l-ana", monto: "10.000", emailPagador: "a@b.cl" }));
+    await enPayku;
+    const r = await registrarAbono(null, formulario({ ledgerId: "l-ana", monto: "6.000", detalle: "" }));
+    expect(r.ok).toBe(false);
+    expect(r.mensaje).toMatch(/creando un link por \$10\.000/);
+    expect(r.mensaje).toMatch(/hasta \$5\.000/);
+    expect(auditoria().at(-1)).toMatchObject({ accion: "fiado.abono", resultado: "rechazado", motivo: "abono_con_link_en_creacion" });
+    expect((await registrarAbono(null, formulario({ ledgerId: "l-ana", monto: "5.000", detalle: "" }))).ok).toBe(true);
+    d.resolver(undefined);
+    expect((await link).ok).toBe(true);
+  });
+
+  it("una reserva con monto inválido se ignora (no deja el máximo en NaN)", async () => {
+    h.fs.sembrar("idempotency", "u-cami_lock-fiado-l-ana", { ownerUid: "u-cami", ledgerId: "l-ana", key: randomUUID(), monto: Number.NaN, hasta: T0 + 60_000 });
+    const r = await registrarAbono(null, formulario({ ledgerId: "l-ana", monto: "16.000", detalle: "" }));
+    expect(r.ok).toBe(false); // debe 15.000: el tope normal sigue aplicando
+    expect((await registrarAbono(null, formulario({ ledgerId: "l-ana", monto: "15.000", detalle: "" }))).ok).toBe(true);
+  });
+
+  it("una reserva vencida no limita el abono", async () => {
+    h.fs.sembrar("idempotency", "u-cami_lock-fiado-l-ana", { ownerUid: "u-cami", ledgerId: "l-ana", key: randomUUID(), monto: 15_000, hasta: T0 - 1 });
+    expect((await registrarAbono(null, formulario({ ledgerId: "l-ana", monto: "15.000", detalle: "" }))).ok).toBe(true);
+  });
+
   it("una reserva vencida no bloquea", async () => {
     h.fs.sembrar("idempotency", "u-cami_lock-fiado-l-ana", { ownerUid: "u-cami", ledgerId: "l-ana", key: randomUUID(), monto: 1, hasta: T0 - 1 });
     expect((await cobrarFiadoConLink(null, formulario({ ledgerId: "l-ana", monto: "1.000", emailPagador: "a@b.cl" }))).ok).toBe(true);

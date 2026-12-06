@@ -454,5 +454,14 @@ describe("listarConciliaciones", () => {
       ["propuesto", ["m2"]],
       ["confirmado", ["m1"]],
     ]);
+    expect(lista.map((c) => c.cobroConLinkActivo)).toEqual([false, false]);
+  });
+
+  it("marca las propuestas sobre un cobro cuyo link de Payku sigue activo", async () => {
+    movimiento("m1", UID, 250_000, "REF KUA-7Q2M9P");
+    cobro("c1", UID, "KUA-7Q2M9P", 250_000, "enviado");
+    await buscarCoincidencias();
+    const [c] = await listarConciliaciones(UID);
+    expect(c).toMatchObject({ conciliacion: { estado: "propuesto" }, cobroConLinkActivo: true });
   });
 });

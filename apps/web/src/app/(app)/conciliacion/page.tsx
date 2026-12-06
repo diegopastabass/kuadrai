@@ -39,7 +39,7 @@ function fechaCorta(fecha: string): string {
   return `${d}-${m}-${a}`;
 }
 
-function vista({ conciliacion: c, movimientos }: ConciliacionConMovimientos): ConciliacionVista {
+function vista({ conciliacion: c, movimientos, cobroConLinkActivo }: ConciliacionConMovimientos): ConciliacionVista {
   const nivel = nivelVista(c.confianza);
   return {
     id: c.id,
@@ -49,6 +49,7 @@ function vista({ conciliacion: c, movimientos }: ConciliacionConMovimientos): Co
     nivel,
     nivelEtiqueta: ETIQUETA_NIVEL[nivel],
     justificacion: c.justificacion,
+    cobroConLinkActivo,
     movimientos: movimientos.map((m) => ({
       id: m.id,
       fecha: fechaCorta(m.fecha),

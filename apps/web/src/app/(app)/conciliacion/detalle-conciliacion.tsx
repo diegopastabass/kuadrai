@@ -20,6 +20,8 @@ export interface ConciliacionVista {
   nivel: NivelVista;
   nivelEtiqueta: string;
   justificacion: string[];
+  /** El cobro propuesto todavía tiene su link de Payku pagable. */
+  cobroConLinkActivo: boolean;
   movimientos: Array<{ id: string; fecha: string; monto: string; tipo: "Abono" | "Cargo"; glosa: string }>;
   objetivos: Array<{ clave: string; tipo: string; monto: string }>;
 }
@@ -83,6 +85,14 @@ export function DetalleConciliacion({ conciliacion: c }: { conciliacion: Concili
 
       {c.estado === "propuesto" ? (
         <Stack gap={2}>
+          {c.cobroConLinkActivo ? (
+            <Banner
+              status="warning"
+              title="El link de Payku de este cobro sigue activo"
+              description="Si confirmas, el cobro queda pagado en kuadrAI, pero tu cliente todavía podría pagarlo en Payku y pagarte dos veces. Si ya te pagó por transferencia, anula el link en Cobros."
+              collapsible={false}
+            />
+          ) : null}
           <Stack direction="horizontal" gap={2} wrap="wrap">
             <Button
               label="Confirmar"

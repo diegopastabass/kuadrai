@@ -1,10 +1,9 @@
 /**
  * Idempotencia y reservas de cobros creados desde ventas por chat y fiado (T-40a).
  *
- * Colección `idempotency` (solo servidor): `firestore.rules` no la lista en el
- * `match /{coleccion}/{docId}` de lectura del dueño y ahí `write` es `false`, así
- * que el cliente no la lee ni la escribe; solo el Admin SDK. No se agrega a
- * `COLLECTIONS` de `@kuadrai/shared` (archivo del líder): TODO(líder) sumarla.
+ * Colección `idempotency` (solo servidor): está en `SERVER_ONLY_COLLECTIONS` de
+ * `@kuadrai/shared`, así que el cliente no la lee ni la escribe (lo cubre el test
+ * genérico de `tests/rules`); solo el Admin SDK.
  *
  * Documentos:
  * - `idempotency/{uid}_{key}`: una operación con su `idempotencyKey` (UUID que
@@ -15,8 +14,9 @@
  *   no superen el saldo. No vive en la libreta porque `LedgerSchema` no la incluye.
  */
 import { z } from "zod";
+import { COLLECTIONS } from "@kuadrai/shared";
 
-export const COLECCION_IDEMPOTENCIA = "idempotency";
+export const COLECCION_IDEMPOTENCIA = COLLECTIONS.idempotency;
 export const DURACION_RESERVA_MS = 60_000;
 
 export const IdempotencyKeySchema = z.uuid({ message: "Vuelve a cargar la página e inténtalo de nuevo." });
@@ -57,6 +57,8 @@ export function leerOperacion(datos: unknown): OperacionIdempotente | null {
 
 export function leerReserva(datos: unknown): ReservaLibreta | null {
   const d = datos as Partial<ReservaLibreta> | undefined;
-  if (!d || typeof d.key !== "string" || typeof d.hasta !== "number" || typeof d.monto !== "number") return null;
+  if (!d || typeof d.ownerUid !== "string" || typeof d.key !== "string" || !Number.isFinite(d.hasta) || !Number.isSafeInteger(d.monto) || (d.monto ?? -1) < 0) {
+    return null;
+  }
   return d as ReservaLibreta;
 }

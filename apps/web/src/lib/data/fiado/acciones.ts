@@ -12,7 +12,9 @@
  * "Cobrar con link" no toca la libreta: reserva la libreta en
  * `idempotency/{uid}_lock-fiado-{id}` (60 s, en transacción, recalculando el
  * saldo), crea el cobro con `crearCobroInterno` (`origen = { tipo: "fiado", id }`)
- * y libera la reserva, también si falla. El saldo que se muestra descuenta el
+ * y libera la reserva, también si falla. Un abono en efectivo anotado mientras
+ * hay una reserva vigente descuenta su monto (como un link abierto), para que el
+ * cliente no termine pagando de más. El saldo que se muestra descuenta el
  * cobro cuando queda pagado (no depende del webhook).
  * kuadrAI no envía mensajes: el recordatorio lo copia y lo manda la persona.
  */
@@ -138,6 +140,10 @@ async function anotarMovimiento(tipo: Movimiento, formData: FormData): Promise<R
       if (libreta.movimientos.some((m) => m.id === idMovimiento)) return { tipo: "repetido", nombre: libreta.clienteNombre };
       const snapCobros = await tx.get(consultaCobrosLibreta(uid, ledgerId));
       const cobros = cobrosValidos(snapCobros.docs, uid);
+      // Link en creación ("Cobrar con link" reservó la libreta): cuenta como un link abierto.
+      const snapReserva = tipo === "abono" ? await tx.get(db.collection(COLECCION_IDEMPOTENCIA).doc(idDocReservaLibreta(uid, ledgerId))) : null;
+      const reservaLink = snapReserva?.exists ? leerReserva(snapReserva.data()) : null;
+      const enCreacion = reservaLink && reservaLink.ownerUid === uid && reservaLink.hasta > Date.now() ? Math.max(0, reservaLink.monto) : 0;
       const cabeza = await leerCabeza(tx, uid);
       const saldo = calcularSaldo(libreta, cobros);
 
@@ -155,12 +161,15 @@ async function anotarMovimiento(tipo: Movimiento, formData: FormData): Promise<R
       } else if (llegoAlLimite(snapCobros.docs)) {
         rechazo = { motivo: "saldo_no_confiable", mensaje: SALDO_NO_CONFIABLE };
       } else {
-        const maximo = Math.max(0, saldo.saldo - saldo.enCurso);
+        const enLinks = saldo.enCurso + enCreacion;
+        const maximo = Math.max(0, saldo.saldo - enLinks);
         if (monto > maximo) {
           rechazo = {
-            motivo: saldo.enCurso > 0 ? "abono_mayor_que_saldo_con_links" : "abono_mayor_que_saldo",
+            motivo: enCreacion > 0 ? "abono_con_link_en_creacion" : saldo.enCurso > 0 ? "abono_mayor_que_saldo_con_links" : "abono_mayor_que_saldo",
             mensaje:
-              saldo.enCurso > 0
+              enCreacion > 0
+                ? `Se está creando un link por ${$(enCreacion)} para este cliente. Puedes registrar hasta ${$(maximo)} en efectivo, o espera un minuto e inténtalo de nuevo.`
+                : saldo.enCurso > 0
                 ? `Hay links por ${$(saldo.enCurso)} sin pagar que tu cliente todavía puede pagar. Puedes registrar hasta ${$(maximo)} en efectivo.`
                 : saldo.saldo > 0
                   ? `El abono no puede ser mayor que lo que debe (${$(saldo.saldo)}).`
