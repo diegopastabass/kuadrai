@@ -13,8 +13,10 @@ export default function LoginPage() {
     <Stack as="main" gap={4} padding={6} hAlign="center" vAlign="center" minHeight="100dvh">
       <Stack gap={4} width="100%" maxWidth={400}>
         <Stack gap={1} hAlign="center">
+          {/* Logo animado "match" (variante auto: claro/oscuro por prefers-color-scheme,
+              sin movimiento con prefers-reduced-motion). Se anima una vez al cargar. */}
           <Heading level={1} justify="center">
-            Ingresa a kuadrAI
+            <img src="/brand/anim/kuadrai-anim-2-match.svg" alt="Ingresa a kuadrAI" width={232} height={72} />
           </Heading>
           <Text color="secondary" justify="center">
             Tu plata, cuadrada al toque.
