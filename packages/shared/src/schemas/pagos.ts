@@ -22,6 +22,12 @@ export const ChargeSchema = DocBaseSchema.extend({
   }),
   pagadorNombre: z.string().max(120).optional(),
   pagadorEmailSealed: SealedBoxSchema.optional(),
+  /**
+   * El email sellado es el de la PROPIA cuenta, no el del comprador (cobro creado por
+   * WhatsApp, donde no se piden datos de terceros; T-45b). La interfaz debe pedir el
+   * correo del comprador o indicar que el link se comparte a mano.
+   */
+  pagadorEmailEsPropio: z.boolean().optional(),
   pagadoEn: InstanteSchema.optional(),
   /** Último estado consultado en la API del proveedor (nunca solo el webhook). */
   verificadoEn: InstanteSchema.optional(),

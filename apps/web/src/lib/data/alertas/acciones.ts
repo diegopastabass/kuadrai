@@ -296,6 +296,8 @@ async function leerAlertaPropia(tx: Transaction, uid: string, alertId: string): 
 }
 
 const NO_ENCONTRADA: ResultadoAlerta = { ok: false, mensaje: "No encontramos esa alerta." };
+/** Tipos que tienen su propia Server Action: `responderAlerta` los trata como inexistentes. */
+const TIPOS_CON_ACCION_PROPIA: ReadonlySet<Alert["tipo"]> = new Set<Alert["tipo"]>(["whatsapp_sospechoso", "posible_pago_doble"]);
 const NO_SE_PUDO_CERRAR: ResultadoAlerta = {
   ok: false,
   mensaje: "No pudimos levantar la retención y tus agentes siguen en pausa. Intenta de nuevo; si tienes muchos mandatos en pausa, revoca los que no uses.",
@@ -311,7 +313,8 @@ export async function responderAlerta(entrada: unknown): Promise<ResultadoAlerta
 
   const resultado = await firestoreAdmin().runTransaction(async (tx): Promise<ResultadoAlerta> => {
     const lectura = await leerAlertaPropia(tx, uid, alertId);
-    if (!lectura.ok) return NO_ENCONTRADA;
+    // Las alertas con acción propia (`revisarAlertaPagoDoble`, `revisarAlertaWhatsApp`) no se responden aquí.
+    if (!lectura.ok || TIPOS_CON_ACCION_PROPIA.has(lectura.alerta.tipo)) return NO_ENCONTRADA;
     const alerta = lectura.alerta;
     if (alerta.estado !== "abierta") return { ok: false, mensaje: "Ya respondiste esta alerta." };
     const ahora = Date.now();

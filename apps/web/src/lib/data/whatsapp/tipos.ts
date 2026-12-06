@@ -19,8 +19,15 @@ export const MINUTOS_VIGENCIA_CODIGO = 10;
 export const MINUTOS_VIGENCIA_PROPUESTA = 10;
 /** Intentos máximos por código. */
 export const MAX_INTENTOS_CODIGO = 5;
-/** Códigos que se pueden pedir por hora. */
+/** Códigos que se pueden pedir por hora (por persona). */
 export const MAX_CODIGOS_POR_HORA = 3;
+/** Códigos que se pueden pedir por hora para un mismo número (entre todas las cuentas). */
+export const MAX_CODIGOS_POR_HORA_TELEFONO = 3;
+/**
+ * Respuesta de `iniciarVinculacion` cuando la solicitud se registró. Es la MISMA
+ * esté o no disponible el número (no revela si es de otra persona).
+ */
+export const MENSAJE_CODIGO_SOLICITADO = `Si el número se puede vincular, te llegará un código por WhatsApp. Vence en ${MINUTOS_VIGENCIA_CODIGO} minutos.`;
 
 export interface BotonWaVista {
   /** Opaco: se devuelve tal cual a `simularMensajeEntrante({ botonId })`. */

@@ -57,7 +57,8 @@ import "server-only";
  *    `pagado_por_usuario`; un rechazo lo deja `fallido` o bloqueado.
  * 3. Si Payku no lo conoce (sin identificador, o el panel del sandbox no tiene
  *    ese `order`), no salió plata: alguien del equipo lo verifica en el panel y
- *    lo pasa a `fallido` con el Admin SDK y su evento de auditoría. Desde ahí
+ *    lo pasa a `fallido` con `resolverPayoutFallidoManual` (payouts/estados.ts),
+ *    que audita y bloquea el pago si su mandato ya no está vigente. Desde ahí
  *    sigue como cualquier `fallido`: vuelve el link de Payku y no se reintenta
  *    por wallet. Mientras tanto el payout sigue bloqueando el link (falla cerrado).
  */

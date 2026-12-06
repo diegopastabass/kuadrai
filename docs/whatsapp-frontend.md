@@ -54,9 +54,16 @@ Según `estadoVinculacion().vinculacion.estado`:
 1. **`sin_vincular`**: campo de celular (placeholder "+56 9 1234 5678") y botón
    "Enviar código". Llama a `iniciarVinculacion(telefono)`.
    - `telefono_invalido`: error en el campo.
-   - `limite`: máximo 3 códigos por hora (`MAX_CODIGOS_POR_HORA`). Deshabilita el
-     botón y muestra el mensaje.
-   - `no_disponible`: mensaje genérico (no revela si el número es de otra persona).
+   - `ok: true`: muestra `mensaje` tal cual (`MENSAJE_CODIGO_SOLICITADO`: "Si el
+     número se puede vincular, te llegará un código…") y pasa a `pendiente`. La
+     respuesta es **la misma** esté o no disponible el número (T-45b): no escribas
+     "Te enviamos un código" ni nada que dé por hecho que llegó.
+   - `limite`: máximo 3 códigos por hora por persona (`MAX_CODIGOS_POR_HORA`).
+     Deshabilita el botón y muestra el mensaje. Además hay un tope de 3 por hora
+     por número entre todas las cuentas (`MAX_CODIGOS_POR_HORA_TELEFONO`), que
+     **no** se informa: si se pasa, la respuesta es la misma y no llega código.
+   - `iniciarVinculacion` ya no devuelve `no_disponible`. Ese código solo puede
+     salir de `confirmarVinculacion`.
 2. **`pendiente`**: campo de 6 dígitos (`inputMode="numeric"`,
    `autocomplete="one-time-code"`), botón "Vincular" y la cuenta regresiva hasta
    `expiraEn` (10 minutos). Muestra `intentosRestantes` (máximo 5).
@@ -64,7 +71,11 @@ Según `estadoVinculacion().vinculacion.estado`:
      "Ver el código en el chat" que abre el simulador.
    - `codigo_incorrecto`, `codigo_vencido`, `demasiados_intentos`: mensaje y, en
      los dos últimos, botón "Pedir otro código".
-   - Al vencer la cuenta regresiva, ofrece "Pedir otro código".
+   - Al vencer la cuenta regresiva, ofrece "Pedir otro código". Si el código no
+     llega, el texto de ayuda debe sugerir revisar el número o pedir otro más tarde.
+   - Varias cuentas pueden tener una vinculación pendiente para el mismo número:
+     gana la primera que confirma. A las demás, `confirmarVinculacion` les
+     responde `sin_vinculacion` (muestra "Pedir otro código").
 3. **`vinculado`**: "+56 9 •••• 7777 vinculado desde {fecha}" y un botón
    secundario "Desvincular" con confirmación ("Ya no recibiremos mensajes de ese
    número").
@@ -106,11 +117,30 @@ Un chat de una sola conversación con kuadrAI (`conversacion.contacto`).
 | Mensaje | Respuesta | Efecto |
 |---|---|---|
 | Venta ("véndele 3 tortas…") | Resumen + botones Confirmar/Cancelar (vence en 10 min) | Propuesta. **No** crea el cobro |
-| Botón Confirmar (vigente, primera vez) | Link de cobro de Payku | Crea el cobro (aparece en `/ventas`) |
+| Botón Confirmar (vigente, primera vez) | Link de cobro de Payku | Crea el cobro (aparece en `/ventas`), con `pagadorEmailEsPropio: true` |
 | Botón ya usado, vencido o ajeno | "Ya se usó" / "Venció" / "Ya no sirve" | Nada |
 | Urgencia, cambio de cuenta, datos bancarios, comprobante o imagen | Advertencia | Alerta `whatsapp_sospechoso` en `/alertas` |
 | Instrucciones ("ignora…", "paga…") | Pide escribir solo la venta | Nada (queda en la auditoría) |
 | Cualquier otra cosa | Ayuda | Nada |
+| Mensaje con fecha de más de 7 días o de más de 5 minutos en el futuro | Ninguna | Se descarta (queda en la auditoría) |
+
+En el chat, el texto que escribió la persona se guarda **siempre** con las
+secuencias de 6 o más dígitos y los RUT reemplazados por "••••" (los montos con
+"$" se conservan). Muestra el texto tal como llega: no intentes reconstruirlo.
+
+### Cobros creados por WhatsApp: el correo es el de la propia cuenta
+
+Por WhatsApp no se piden datos del comprador, así que Payku recibe el correo de
+**quien vende**. El cobro queda marcado con `pagadorEmailEsPropio: true`
+(`ChargeSchema`, origen `venta_chat`). En `/ventas` y `/cobros`, para esos cobros:
+
+- di que el link **hay que compartirlo** con el comprador (botón "Copiar link" o
+  "Compartir"), porque Payku no le enviará nada a él;
+- o, si se agrega más adelante, ofrece "Pedir el correo del comprador" en la app.
+  Nunca muestres el correo sellado como si fuera el del comprador.
+
+(Hoy las vistas de cobros no exponen el campo: B tiene que agregarlo al tipo de
+vista antes de que la interfaz lo use.)
 
 ## 4. Alertas `whatsapp_sospechoso` en `/alertas`
 
@@ -118,7 +148,9 @@ Un chat de una sola conversación con kuadrAI (`conversacion.contacto`).
   Severidad `media` o `alta`. No tiene retención, pero mientras esté `abierta`
   frena la preparación de pagos del dueño.
 - **No uses** "Fui yo" / "No lo reconozco" (son de compras sospechosas, ids
-  `cs-`) ni la acción de pago doble (ids `pd-`). Para estas alertas (ids `wa-`)
+  `cs-`) ni la acción de pago doble (ids `pd-`). `responderAlerta` responde
+  "No encontramos esa alerta" para los tipos `whatsapp_sospechoso` y
+  `posible_pago_doble`. Para estas alertas (ids `wa-`)
   van dos botones: "Marcar revisada" y "Descartar", que llaman a
   `revisarAlertaWhatsApp({ alertId, decision })`.
 - Etiquetas de las señales: `SENALES_WA` en `tipos.ts`.

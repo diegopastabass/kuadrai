@@ -16,7 +16,7 @@ import {
   type AlmacenWhatsAppMock,
   type MockWhatsAppAdapter,
 } from "@kuadrai/integrations/whatsapp";
-import { COLLECTIONS, WaMensajeSchema, type ContenidoMensajeWa, type MessagingChannel } from "@kuadrai/shared";
+import { COLLECTIONS, WaMensajeSchema, WaVinculacionSchema, type ContenidoMensajeWa, type MessagingChannel } from "@kuadrai/shared";
 import { obtenerSealer, pepperBlindIndex } from "@/lib/crypto/sealer";
 import { firestoreAdmin } from "@/lib/firebase/admin";
 import { pagosDemoPermitidos } from "../cobros/politica";
@@ -59,17 +59,30 @@ export async function guardarMensajeConversacion(m: MensajeAGuardar): Promise<vo
   });
 }
 
-/** Dueño de un número: vínculo activo o, si no, vinculación pendiente (para que el código se vea en la demo). */
-export async function duenoDeTelefono(digitos: string): Promise<string | null> {
+/**
+ * Dueño de un número: vínculo activo o, SOLO en la demo (`whatsappDemoPermitido`),
+ * la vinculación pendiente vigente más reciente, para que el código se vea en el
+ * chat simulado. Con el canal real una vinculación pendiente nunca da dueño.
+ */
+export async function duenoDeTelefono(digitos: string, ahora = Date.now()): Promise<string | null> {
   const db = firestoreAdmin();
   const indice = indiceTelefono(digitos, pepperBlindIndex());
   const vinculo = await db.collection(COLLECTIONS.waVinculos).doc(indice).get();
   const dueno = vinculo.get("ownerUid");
   if (vinculo.exists && typeof dueno === "string") return dueno;
-  const pendiente = await db.collection(COLLECTIONS.waVinculaciones).where("telefonoIndex", "==", indice).limit(1).get();
-  const p = pendiente.docs[0]?.get("ownerUid");
-  return typeof p === "string" ? p : null;
+  if (!whatsappDemoPermitido()) return null;
+  // Puede haber varias pendientes por número: el código recién enviado es de la más nueva.
+  const pendientes = await db.collection(COLLECTIONS.waVinculaciones).where("telefonoIndex", "==", indice).limit(MAX_PENDIENTES_LEIDAS).get();
+  let elegido: { uid: string; creadoEn: number } | null = null;
+  for (const d of pendientes.docs) {
+    const p = WaVinculacionSchema.safeParse({ ...d.data(), id: d.id });
+    if (!p.success || p.data.telefonoIndex !== indice || p.data.expiraEn <= ahora) continue;
+    if (!elegido || p.data.creadoEn >= elegido.creadoEn) elegido = { uid: p.data.ownerUid, creadoEn: p.data.creadoEn };
+  }
+  return elegido?.uid ?? null;
 }
+
+const MAX_PENDIENTES_LEIDAS = 50;
 
 /**
  * Almacén del mock en Firestore: lo saliente queda en la conversación del dueño

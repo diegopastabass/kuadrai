@@ -11,7 +11,7 @@ export const COLLECTIONS = {
   audit: "audit",
   /** Cabeza de la cadena de auditoría por usuario { hash, n }: detecta truncamiento (auditoría T-06). */
   auditHeads: "auditHeads",
-  /** Contadores de límite de frecuencia por usuario y acción, rateLimits/{uid}: solo Admin SDK. */
+  /** Contadores de límite de frecuencia por usuario y acción, rateLimits/{uid | telefonoIndex}: solo Admin SDK. */
   rateLimits: "rateLimits",
   // Contrapartes y SII
   counterparties: "counterparties",

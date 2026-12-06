@@ -34,6 +34,8 @@ vi.mock("../cobros/crear", () => ({ crearCobroInterno: h.crear }));
 
 const acciones = await import("./acciones");
 const { procesarMensajeEntrante, RESPUESTA_NO_VINCULADO } = await import("./procesar");
+const { duenoDeTelefono, whatsappDemoPermitido } = await import("./canal");
+const { MENSAJE_CODIGO_SOLICITADO } = await import("./tipos");
 const { detectarFraudeWhatsApp, redactarDatosBancarios } = await import("./fraude");
 const { normalizarCelularChile, indiceTelefono, enmascararTelefono } = await import("./telefono");
 const { obtenerSealer, pepperBlindIndex } = await import("@/lib/crypto/sealer");
@@ -133,6 +135,13 @@ describe("teléfono y detector (puros)", () => {
     expect(detectarFraudeWhatsApp({ texto: "te mando el comprobante" }).senales).toEqual(["comprobante"]);
     expect(detectarFraudeWhatsApp({ adjunto: "imagen" }).senales).toEqual(["comprobante"]);
     expect(redactarDatosBancarios("cuenta 12345678 rut 12.345.678-5")).toBe("cuenta •••• rut ••••");
+    // Los montos con "$" no se redactan (son el precio de la venta).
+    expect(redactarDatosBancarios("a $1.200.000 y cuenta 12345678")).toBe("a $1.200.000 y cuenta ••••");
+    // Un "$" delante no salva una secuencia larga (auditoría T-45b, H3).
+    expect(redactarDatosBancarios("$ 12345678901")).not.toMatch(/\d{6,}/);
+    expect(redactarDatosBancarios("$1200000123456789")).not.toMatch(/\d{6,}/);
+    expect(redactarDatosBancarios("$1.000,123456789")).not.toMatch(/123456789/);
+    expect(redactarDatosBancarios("3 tortas a $ 15000 c/u")).toBe("3 tortas a $ 15000 c/u");
   });
 });
 
@@ -161,7 +170,9 @@ describe("vinculación", () => {
     expect(h.fs.leer(COLLECTIONS.waVinculaciones, CAMI)).toBeUndefined();
     expect(await acciones.estadoVinculacion()).toEqual({ ok: true, vinculacion: { estado: "vinculado", telefonoEnmascarado: "+56 9 •••• 7777", vinculadoEn: T0 } });
     // El teléfono nunca queda en claro en Firestore.
-    const todo = JSON.stringify([h.fs.docs(COLLECTIONS.waVinculos), h.fs.docs(COLLECTIONS.waMensajes), h.fs.docs(COLLECTIONS.audit)]);
+    // (Sin los hashes de la auditoría: son hex aleatorio y pueden contener "7777" por azar.)
+    const auditSinHash = Object.values(h.fs.docs(COLLECTIONS.audit)).map((e) => ({ ...e, hash: "", prevHash: "" }));
+    const todo = JSON.stringify([h.fs.docs(COLLECTIONS.waVinculos), h.fs.docs(COLLECTIONS.waMensajes), auditSinHash]);
     expect(todo).not.toContain("7777");
     expect(auditoria().map((e) => [e.accion, e.resultado, e.motivo])).toEqual([
       ["whatsapp.vinculacion_iniciar", "ok", "codigo_enviado"],
@@ -196,12 +207,64 @@ describe("vinculación", () => {
     expect(await acciones.iniciarVinculacion(TEL)).toMatchObject({ ok: true });
   });
 
-  it("teléfono inválido, número de otra persona y exige sesión", async () => {
+  it("teléfono inválido, número de otra persona (misma respuesta, nada enviado) y exige sesión", async () => {
     expect(await acciones.iniciarVinculacion("hola")).toMatchObject({ ok: false, codigo: "telefono_invalido" });
     await vincularDirecto(OTRA, TEL);
-    expect(await acciones.iniciarVinculacion(TEL)).toMatchObject({ ok: false, codigo: "no_disponible" });
+    const r = await acciones.iniciarVinculacion(TEL);
+    expect(r).toEqual({ ok: true, mensaje: MENSAJE_CODIGO_SOLICITADO, expiraEn: T0 + 10 * 60_000, telefonoEnmascarado: "+56 9 •••• 7777" });
+    // No se envió nada (ni al chat de la dueña del número) y el estado no delata nada.
+    expect(Object.keys(h.fs.docs(COLLECTIONS.waMensajes))).toHaveLength(0);
+    expect(await acciones.estadoVinculacion()).toMatchObject({ ok: true, vinculacion: { estado: "pendiente" } });
+    expect(auditoria().at(-1)).toMatchObject({ accion: "whatsapp.vinculacion_iniciar", resultado: "rechazado", motivo: "no_disponible" });
     h.sesion = null;
     await expect(acciones.iniciarVinculacion(TEL)).rejects.toThrow("NEXT_REDIRECT");
+  });
+
+  it("T-45b: el cupo se consume en todas las ramas (también si el número no está disponible)", async () => {
+    await vincularDirecto(OTRA, TEL);
+    for (let i = 0; i < 3; i++) expect(await acciones.iniciarVinculacion(TEL)).toMatchObject({ ok: true, mensaje: MENSAJE_CODIGO_SOLICITADO });
+    expect(await acciones.iniciarVinculacion(TEL_OTRA)).toMatchObject({ ok: false, codigo: "limite" });
+    expect(h.fs.leer(COLLECTIONS.rateLimits, CAMI)).toMatchObject({ waVincular: { n: 3 } });
+  });
+
+  it("T-45b: una vinculación pendiente ajena no bloquea; gana la primera que confirma y las demás quedan inválidas", async () => {
+    como(OTRA);
+    expect(await acciones.iniciarVinculacion(TEL)).toMatchObject({ ok: true, mensaje: MENSAJE_CODIGO_SOLICITADO });
+    const codigoOtra = /\b(\d{6})\b/.exec(ultimo(await chat(OTRA)).texto ?? "")![1]!;
+    vi.setSystemTime(T0 + 1000);
+    como(CAMI);
+    expect(await acciones.iniciarVinculacion(TEL)).toMatchObject({ ok: true, mensaje: MENSAJE_CODIGO_SOLICITADO });
+    // El código de Camila llega a su chat (la pendiente más nueva), no al de la otra.
+    const codigoCami = await codigoDelChat();
+    expect(Object.keys(h.fs.docs(COLLECTIONS.waVinculaciones)).sort()).toEqual([CAMI, OTRA].sort());
+
+    expect(await acciones.confirmarVinculacion(codigoCami)).toMatchObject({ ok: true });
+    const indice = indiceTelefono(TEL, pepperBlindIndex());
+    expect(h.fs.leer(COLLECTIONS.waVinculos, indice)).toMatchObject({ ownerUid: CAMI });
+    // La pendiente de la otra cuenta se borró en la misma transacción.
+    expect(h.fs.leer(COLLECTIONS.waVinculaciones, OTRA)).toBeUndefined();
+    como(OTRA);
+    expect(await acciones.confirmarVinculacion(codigoOtra)).toMatchObject({ ok: false, codigo: "sin_vinculacion" });
+    expect(h.fs.leer(COLLECTIONS.waVinculos, indice)).toMatchObject({ ownerUid: CAMI });
+  });
+
+  it("T-45b: máximo 3 códigos por hora por número, entre todas las cuentas; el cuarto no envía nada", async () => {
+    const TERCERA = "u-tercera";
+    for (const uid of [CAMI, OTRA, TERCERA]) {
+      como(uid);
+      expect(await acciones.iniciarVinculacion(TEL)).toMatchObject({ ok: true });
+    }
+    const enviados = Object.keys(h.fs.docs(COLLECTIONS.waMensajes)).length;
+    expect(enviados).toBe(3);
+    como(CAMI);
+    expect(await acciones.iniciarVinculacion(TEL)).toEqual({ ok: true, mensaje: MENSAJE_CODIGO_SOLICITADO, expiraEn: T0 + 10 * 60_000, telefonoEnmascarado: "+56 9 •••• 7777" });
+    expect(Object.keys(h.fs.docs(COLLECTIONS.waMensajes))).toHaveLength(enviados);
+    expect(auditoria().at(-1)).toMatchObject({ accion: "whatsapp.vinculacion_iniciar", resultado: "rechazado", motivo: "limite_telefono" });
+    // El cupo propio igual se consumió.
+    expect(h.fs.leer(COLLECTIONS.rateLimits, CAMI)).toMatchObject({ waVincular: { n: 2 } });
+    vi.setSystemTime(T0 + 3_600_000);
+    expect(await acciones.iniciarVinculacion(TEL)).toMatchObject({ ok: true });
+    expect(Object.keys(h.fs.docs(COLLECTIONS.waMensajes))).toHaveLength(enviados + 1);
   });
 
   it("desvincular quita el número", async () => {
@@ -261,6 +324,8 @@ describe("venta por chat", () => {
       monto: 36_000,
       asunto: "Venta: 3 × torta",
       emailPagador: "camila@demo.kuadrai.test",
+      pagadorEmailEsPropio: true,
+      canal: "whatsapp",
       origen: { tipo: "venta_chat" },
       pagadorNombre: "Sra. Ana",
     });
@@ -412,5 +477,83 @@ describe("simulador y privacidad", () => {
     const todo = JSON.stringify(Object.fromEntries(Object.values(COLLECTIONS).map((c) => [c, h.fs.docs(c)])));
     expect(todo).not.toContain(TEL);
     expect(todo).not.toContain("tortas");
+  });
+});
+
+// ---------------------------------------------------------------- T-45b
+
+describe("T-45b: dueño del número, antigüedad y redacción", () => {
+  async function sembrarPendiente(uid: string, digitos: string, expiraEn: number, creadoEn = T0) {
+    const indice = indiceTelefono(digitos, pepperBlindIndex());
+    const telefonoSealed = await obtenerSealer().seal(`+${digitos}`, aadPara(uid, `${COLLECTIONS.waVinculaciones}/${uid}`));
+    h.fs.sembrar(COLLECTIONS.waVinculaciones, uid, {
+      id: uid, ownerUid: uid, creadoEn, actualizadoEn: creadoEn, telefonoIndex: indice, telefonoSealed, codigoHash: "a".repeat(64), expiraEn, intentos: 0,
+    });
+  }
+
+  it("duenoDeTelefono: la pendiente solo cuenta en la demo y si está vigente; con el canal real, nunca", async () => {
+    await sembrarPendiente(CAMI, TEL, T0 + 60_000);
+    expect(await duenoDeTelefono(TEL)).toBe(CAMI);
+    // Vencida: no da dueño.
+    expect(await duenoDeTelefono(TEL, T0 + 60_000)).toBeNull();
+    // Sin canal demo (build de producción: whatsappDemoPermitido() = false): la rama de pendiente no aplica.
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("KUADRAI_PAGOS_DEMO", "true");
+    expect(whatsappDemoPermitido()).toBe(false);
+    expect(await duenoDeTelefono(TEL)).toBeNull();
+    // Un vínculo activo sí cuenta siempre.
+    await vincularDirecto(OTRA, TEL);
+    expect(await duenoDeTelefono(TEL)).toBe(OTRA);
+  });
+
+  it("duenoDeTelefono: con varias pendientes elige la vigente más nueva", async () => {
+    await sembrarPendiente(OTRA, TEL, T0 + 60_000, T0 - 5_000);
+    await sembrarPendiente(CAMI, TEL, T0 + 60_000, T0);
+    expect(await duenoDeTelefono(TEL)).toBe(CAMI);
+  });
+
+  it("descarta mensajes de más de 7 días o de más de 5 minutos en el futuro, sin responder, y lo audita", async () => {
+    await vincularDirecto(CAMI, TEL);
+    const almacen = crearAlmacenWhatsAppMock();
+    const canal = new MockWhatsAppAdapter({ almacen });
+    const DIA = 86_400_000;
+    expect(await procesarMensajeEntrante(mensaje({ texto: VENTA, ts: T0 - 7 * DIA - 1 }), canal)).toBe("fuera_de_ventana");
+    expect(await procesarMensajeEntrante(mensaje({ texto: VENTA, ts: T0 + 5 * 60_000 + 1 }), canal)).toBe("fuera_de_ventana");
+    expect(almacen.mensajes).toHaveLength(0);
+    expect(Object.keys(h.fs.docs(COLLECTIONS.waPropuestas))).toHaveLength(0);
+    expect(Object.keys(h.fs.docs(COLLECTIONS.waMensajes))).toHaveLength(0);
+    expect(auditoria().map((e) => [e.accion, e.resultado, e.motivo])).toEqual([
+      ["whatsapp.mensaje", "rechazado", "tipo=texto;ruta=fuera_de_ventana;ts_antiguo"],
+      ["whatsapp.mensaje", "rechazado", "tipo=texto;ruta=fuera_de_ventana;ts_futuro"],
+    ]);
+    // En el borde de la ventana sí se procesan.
+    expect(await procesarMensajeEntrante(mensaje({ texto: VENTA, ts: T0 - 7 * DIA + 60_000 }), canal)).toBe("venta_propuesta");
+    expect(await procesarMensajeEntrante(mensaje({ texto: VENTA, ts: T0 + 4 * 60_000 }), canal)).toBe("venta_propuesta");
+  });
+
+  it("un número no vinculado con ts viejo: ni respuesta ni auditoría (solo el waEventos con id y TTL)", async () => {
+    const almacen = crearAlmacenWhatsAppMock();
+    const canal = new MockWhatsAppAdapter({ almacen });
+    expect(await procesarMensajeEntrante(mensaje({ texto: "hola", ts: T0 - 30 * 86_400_000 }), canal)).toBe("fuera_de_ventana");
+    expect(almacen.mensajes).toHaveLength(0);
+    expect(Object.keys(h.fs.docs(COLLECTIONS.audit))).toHaveLength(0);
+    const eventos = Object.values(h.fs.docs(COLLECTIONS.waEventos));
+    expect(eventos).toHaveLength(1);
+    expect(Object.keys(eventos[0]!).sort()).toEqual(["creadoEn", "expiraEn", "id"]);
+  });
+
+  it("la conversación guarda SIEMPRE el texto redactado; la propuesta guarda el texto completo sellado", async () => {
+    await vincularDirecto(CAMI, TEL);
+    // Sin señales de estafa (6 dígitos no bastan para el detector), igual se redacta.
+    expect(detectarFraudeWhatsApp({ texto: "hola, pedido 123456" }).sospechoso).toBe(false);
+    const msgs = await escribir({ texto: "hola, pedido 123456" });
+    expect(msgs.at(-2)).toMatchObject({ direccion: "entrante", texto: "hola, pedido ••••" });
+
+    const VENTA_GRANDE = "véndele 1 horno a Don Pepe a $1.200.000";
+    const tras = await escribir({ texto: VENTA_GRANDE });
+    expect(tras.at(-2)).toMatchObject({ direccion: "entrante", texto: VENTA_GRANDE });
+    const [propuesta] = Object.values(h.fs.docs(COLLECTIONS.waPropuestas)) as Array<{ id: string; textoSealed: Parameters<ReturnType<typeof obtenerSealer>["open"]>[0] }>;
+    const texto = await obtenerSealer().open(propuesta!.textoSealed, aadPara(CAMI, `${COLLECTIONS.waPropuestas}/${propuesta!.id}`));
+    expect(texto).toBe(VENTA_GRANDE);
   });
 });

@@ -4,11 +4,16 @@
  * guía de interfaz en docs/whatsapp-frontend.md.
  *
  * Vinculación (con sesión):
- * - `iniciarVinculacion(telefono)`: 3 códigos por hora (`rateLimits/{uid}.waVincular`),
- *   código de 6 dígitos guardado como HMAC, TTL de 10 minutos, máximo 5 intentos.
+ * - `iniciarVinculacion(telefono)`: 3 códigos por hora por persona
+ *   (`rateLimits/{uid}.waVincular`) y 3 por hora por número
+ *   (`rateLimits/{telefonoIndex}.waVincularTel`), consumidos antes de evaluar.
+ *   Código de 6 dígitos guardado como HMAC, TTL de 10 minutos, máximo 5 intentos.
  *   El código sale POR EL CANAL (mock): en la demo aparece en el chat simulado.
+ *   Respuesta siempre igual: no revela si el número es de otra persona.
  * - `confirmarVinculacion(codigo)`: deja `waVinculos/{telefonoIndex}` (uid ↔ número).
- *   Un número tiene un solo dueño y una persona, un solo número.
+ *   Un número tiene un solo dueño y una persona, un solo número. Puede haber varias
+ *   vinculaciones pendientes por número: gana la primera que confirma y las demás
+ *   se borran en la misma transacción.
  * - `desvincular()`.
  * El teléfono va sellado y con blind index `tel:v1:`; nunca en claro en Firestore,
  * logs ni auditoría.
@@ -39,7 +44,9 @@ import { digitosDeSellado, enmascararTelefono, indiceTelefono, normalizarCelular
 import {
   LARGO_MAXIMO_MENSAJE_SIMULADO,
   MAX_CODIGOS_POR_HORA,
+  MAX_CODIGOS_POR_HORA_TELEFONO,
   MAX_INTENTOS_CODIGO,
+  MENSAJE_CODIGO_SOLICITADO,
   MENSAJES_WA,
   MINUTOS_VIGENCIA_CODIGO,
   type CodigoErrorWa,
@@ -53,8 +60,11 @@ const RUTA_WHATSAPP = "/whatsapp";
 const RUTA_ALERTAS = "/alertas";
 const VIGENCIA_CODIGO_MS = MINUTOS_VIGENCIA_CODIGO * 60_000;
 const LIMITE_CODIGOS: ReglaLimite = { max: MAX_CODIGOS_POR_HORA, ventanaMs: 3_600_000 };
+const LIMITE_CODIGOS_TELEFONO: ReglaLimite = { max: MAX_CODIGOS_POR_HORA_TELEFONO, ventanaMs: 3_600_000 };
 const RECURSO_VINCULO = { coleccion: COLLECTIONS.waVinculos, id: "vinculo" };
 const CONTACTO_DEMO = "kuadrAI";
+/** Tope de vinculaciones pendientes ajenas que se invalidan al confirmar (el cupo por número las acota a 3 por hora). */
+const LIMITE_PENDIENTES_POR_NUMERO = 50;
 
 const error = (codigo: CodigoErrorWa) => ({ ok: false as const, codigo, mensaje: MENSAJES_WA[codigo] });
 const actorUsuario = (uid: string) => ({ tipo: "usuario" as const, id: uid });
@@ -62,7 +72,17 @@ const hashCodigo = (uid: string, codigo: string) => hmacHex(pepperTokens(), `wa-
 
 // ---------------------------------------------------------------- Vinculación
 
-/** Pide un código de 6 dígitos para vincular `telefono` (celular chileno). El código llega por el canal. */
+/**
+ * Pide un código de 6 dígitos para vincular `telefono` (celular chileno). El código llega por el canal.
+ *
+ * T-45b: la respuesta es SIEMPRE la misma (`MENSAJE_CODIGO_SOLICITADO`), esté o no
+ * disponible el número, para no revelar si es de otra persona. Los dos cupos (3 por
+ * hora por persona y 3 por hora por número) se consumen ANTES de evaluar, en todas
+ * las ramas. Si el número ya está vinculado a otra cuenta o su cupo se agotó, no se
+ * envía nada: la vinculación queda pendiente con un código que nadie conoce. Varias
+ * personas pueden tener una vinculación pendiente para el mismo número; gana la
+ * primera que confirme.
+ */
 export async function iniciarVinculacion(telefono: unknown): Promise<ResultadoIniciarVinculacion> {
   const { uid } = await requerirSesion(RUTA_WHATSAPP);
   const digitos = normalizarCelularChile(telefono);
@@ -79,57 +99,69 @@ export async function iniciarVinculacion(telefono: unknown): Promise<ResultadoIn
   const indice = indiceTelefono(digitos, pepperBlindIndex());
   const refPendiente = db.collection(COLLECTIONS.waVinculaciones).doc(uid);
   const refLimite = db.collection(COLLECTIONS.rateLimits).doc(uid);
+  // Cupo por número: `rateLimits/{telefonoIndex}` (el blind index no choca con un uid).
+  const refLimiteTel = db.collection(COLLECTIONS.rateLimits).doc(indice);
   const ahora = Date.now();
   const codigo = String(randomInt(0, 1_000_000)).padStart(6, "0");
   const telefonoSealed = await obtenerSealer().seal(telefonoParaSellar(digitos), aadPara(uid, `${COLLECTIONS.waVinculaciones}/${uid}`));
-  const pendiente: WaVinculacion = WaVinculacionSchema.parse({
-    id: uid,
-    ownerUid: uid,
-    creadoEn: ahora,
-    actualizadoEn: ahora,
-    telefonoIndex: indice,
-    telefonoSealed,
-    codigoHash: hashCodigo(uid, codigo),
-    expiraEn: ahora + VIGENCIA_CODIGO_MS,
-    intentos: 0,
-  } satisfies WaVinculacion);
+  const pendienteCon = (codigoGuardado: string): WaVinculacion =>
+    WaVinculacionSchema.parse({
+      id: uid,
+      ownerUid: uid,
+      creadoEn: ahora,
+      actualizadoEn: ahora,
+      telefonoIndex: indice,
+      telefonoSealed,
+      codigoHash: hashCodigo(uid, codigoGuardado),
+      expiraEn: ahora + VIGENCIA_CODIGO_MS,
+      intentos: 0,
+    } satisfies WaVinculacion);
 
-  const r = await db.runTransaction(async (tx): Promise<CodigoErrorWa | null> => {
+  type Inicio = { tipo: "limite" } | { tipo: "enviar" } | { tipo: "silencio" };
+  const r = await db.runTransaction(async (tx): Promise<Inicio> => {
     const limite = evaluarLimite((await tx.get(refLimite)).get("waVincular"), ahora, LIMITE_CODIGOS);
+    const limiteTel = evaluarLimite((await tx.get(refLimiteTel)).get("waVincularTel"), ahora, LIMITE_CODIGOS_TELEFONO);
     const vinculo = await tx.get(db.collection(COLLECTIONS.waVinculos).doc(indice));
-    const otrosPendientes = await tx.get(db.collection(COLLECTIONS.waVinculaciones).where("telefonoIndex", "==", indice).limit(5));
     const cabeza = await leerCabeza(tx, uid);
-    const rechazar = (codigoError: CodigoErrorWa): CodigoErrorWa => {
-      registrarEnTransaccion(tx, { ownerUid: uid, actor: actorUsuario(uid), accion: "whatsapp.vinculacion_iniciar", recurso: RECURSO_VINCULO, resultado: "rechazado", motivo: codigoError }, cabeza);
-      return codigoError;
-    };
-    if (!limite.permitido) return rechazar("limite");
-    // Un número tiene un solo dueño. Mismo mensaje genérico si es de otro o si otra persona lo está vinculando.
-    const duenoActual = vinculo.get("ownerUid");
-    if (vinculo.exists && duenoActual !== uid) return rechazar("no_disponible");
-    const ocupado = otrosPendientes.docs.some((d) => d.get("ownerUid") !== uid && Number(d.get("expiraEn")) > ahora);
-    if (ocupado) return rechazar("no_disponible");
+    const auditar = (resultado: "ok" | "rechazado", motivo: string) =>
+      registrarEnTransaccion(tx, { ownerUid: uid, actor: actorUsuario(uid), accion: "whatsapp.vinculacion_iniciar", recurso: RECURSO_VINCULO, resultado, motivo }, cabeza);
+    // Sin cupo propio no se consume nada más (es lo único que la persona sí puede saber).
+    if (!limite.permitido) {
+      auditar("rechazado", "limite");
+      return { tipo: "limite" };
+    }
+    // Cupos consumidos antes de evaluar el número, en todas las ramas.
     tx.set(refLimite, { waVincular: limite.siguiente }, { merge: true });
-    tx.set(refPendiente, pendiente);
-    registrarEnTransaccion(tx, { ownerUid: uid, actor: actorUsuario(uid), accion: "whatsapp.vinculacion_iniciar", recurso: RECURSO_VINCULO, resultado: "ok", motivo: "codigo_enviado" }, cabeza);
-    return null;
+    if (limiteTel.permitido) tx.set(refLimiteTel, { waVincularTel: limiteTel.siguiente }, { merge: true });
+    const deOtro = vinculo.exists && vinculo.get("ownerUid") !== uid;
+    if (deOtro || !limiteTel.permitido) {
+      // Mismo resultado visible que el caso disponible: pendiente con un código que nadie recibe.
+      tx.set(refPendiente, pendienteCon(randomUUID()));
+      auditar("rechazado", deOtro ? "no_disponible" : "limite_telefono");
+      return { tipo: "silencio" };
+    }
+    tx.set(refPendiente, pendienteCon(codigo));
+    auditar("ok", "codigo_enviado");
+    return { tipo: "enviar" };
   });
-  if (r) return error(r);
+  if (r.tipo === "limite") return error("limite");
 
-  try {
-    await canal.enviarTexto(
-      digitos,
-      `Tu código de kuadrAI es ${codigo}. Vence en ${MINUTOS_VIGENCIA_CODIGO} minutos. No lo compartas: kuadrAI nunca te lo pedirá por teléfono ni por chat.`,
-      { idempotencia: `vinc:${uid}:${ahora}` },
-    );
-  } catch {
-    await refPendiente.delete().catch(() => undefined);
-    return error("canal_no_disponible");
+  if (r.tipo === "enviar") {
+    try {
+      await canal.enviarTexto(
+        digitos,
+        `Tu código de kuadrAI es ${codigo}. Vence en ${MINUTOS_VIGENCIA_CODIGO} minutos. No lo compartas: kuadrAI nunca te lo pedirá por teléfono ni por chat.`,
+        { idempotencia: `vinc:${uid}:${ahora}` },
+      );
+    } catch {
+      await refPendiente.delete().catch(() => undefined);
+      return error("canal_no_disponible");
+    }
   }
   return {
     ok: true,
-    mensaje: `Te enviamos un código por WhatsApp. Vence en ${MINUTOS_VIGENCIA_CODIGO} minutos.`,
-    expiraEn: pendiente.expiraEn,
+    mensaje: MENSAJE_CODIGO_SOLICITADO,
+    expiraEn: ahora + VIGENCIA_CODIGO_MS,
     telefonoEnmascarado: enmascararTelefono(digitos),
   };
 }
@@ -164,6 +196,8 @@ export async function confirmarVinculacion(codigo: unknown): Promise<ResultadoWa
     const snap = await tx.get(refPendiente);
     const vinculo = await tx.get(refVinculo);
     const propios = await tx.get(db.collection(COLLECTIONS.waVinculos).where("ownerUid", "==", uid).limit(5));
+    // Otras vinculaciones pendientes del mismo número: si esta gana, quedan inválidas.
+    const competidoras = await tx.get(db.collection(COLLECTIONS.waVinculaciones).where("telefonoIndex", "==", indice).limit(LIMITE_PENDIENTES_POR_NUMERO));
     const cabeza = await leerCabeza(tx, uid);
     const auditar = (resultado: "ok" | "rechazado", motivo: string) =>
       registrarEnTransaccion(tx, { ownerUid: uid, actor: actorUsuario(uid), accion: "whatsapp.vincular", recurso: RECURSO_VINCULO, resultado, motivo }, cabeza);
@@ -210,6 +244,7 @@ export async function confirmarVinculacion(codigo: unknown): Promise<ResultadoWa
       } satisfies WaVinculo),
     );
     tx.delete(refPendiente);
+    for (const d of competidoras.docs) if (d.id !== uid) tx.delete(d.ref);
     auditar("ok", propios.docs.some((d) => d.id !== indice) ? "vinculado_reemplazo" : "vinculado");
     return null;
   });

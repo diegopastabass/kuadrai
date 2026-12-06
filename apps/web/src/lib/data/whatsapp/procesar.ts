@@ -8,11 +8,18 @@ import "server-only";
  * mueve plata, cambia una cuenta de destino ni aprueba pagos.
  *
  * Orden:
- * 1. Idempotencia por wamid: `tx.create` en `waEventos/{sha256}` (si existe, no se hace nada).
- * 2. Identidad: blind index `tel:v1:` del número → `waVinculos/{indice}`. Un número
- *    no vinculado recibe una respuesta genérica y no se procesa ni se guarda.
- * 3. Cupo por dueño (20 por minuto) en `rateLimits/{uid}.waMensajes`.
- * 4. Enrutamiento:
+ * 1. Idempotencia por wamid: `tx.create` en `waEventos/{sha256}` (si existe, no se
+ *    hace nada). Se crea para TODO mensaje autenticado, también de números no
+ *    vinculados, pero solo con el id (hash del wamid), `creadoEn` y el TTL `expiraEn`:
+ *    ni teléfono, ni texto, ni dueño.
+ * 2. Antigüedad: un `ts` de más de 7 días o más de 5 minutos en el futuro se
+ *    descarta sin responder (`fuera_de_ventana`); si el número está vinculado se
+ *    audita `whatsapp.mensaje` con `ts_antiguo` o `ts_futuro`.
+ * 3. Identidad: blind index `tel:v1:` del número → `waVinculos/{indice}`. Un número
+ *    no vinculado recibe una respuesta genérica; no se procesa ni se guarda su
+ *    contenido (fuera del `waEventos` del paso 1).
+ * 4. Cupo por dueño (20 por minuto) en `rateLimits/{uid}.waMensajes`.
+ * 5. Enrutamiento:
  *    - botón → `wa1.c|x.<propuesta>.<token>`: solo "Confirmar" con un token
  *      válido, de un solo uso y vigente crea el cobro, por `crearCobroInterno`
  *      (el mismo núcleo que usa la venta por chat de `/ventas`), reinterpretando
@@ -20,6 +27,10 @@ import "server-only";
  *    - señales de estafa → alerta `whatsapp_sospechoso` (sin texto) y advertencia;
  *    - venta (parser determinista de T-40a) → propuesta con botones; nunca un cobro directo;
  *    - lo demás → ayuda.
+ *
+ * Conversación (`waMensajes`, sellada): el texto entrante se guarda SIEMPRE pasado
+ * por `redactarDatosBancarios`. `waPropuestas` guarda el texto completo, sellado,
+ * porque se reinterpreta al confirmar.
  *
  * Auditoría solo con códigos: nunca el teléfono, el texto ni montos con contraparte.
  * Logs: solo el nombre del error.
@@ -53,6 +64,9 @@ import { MINUTOS_VIGENCIA_PROPUESTA } from "./tipos";
 export const ACTOR_WEBHOOK_WA = { tipo: "webhook" as const, id: "whatsapp" };
 const DIA_MS = 86_400_000;
 const TTL_EVENTO_MS = 30 * DIA_MS;
+/** Ventana de antigüedad aceptada para `ts`: hasta 7 días atrás y 5 minutos adelante. */
+export const MAX_ANTIGUEDAD_MENSAJE_MS = 7 * DIA_MS;
+export const MAX_ADELANTO_MENSAJE_MS = 5 * 60_000;
 export const VIGENCIA_PROPUESTA_MS = MINUTOS_VIGENCIA_PROPUESTA * 60_000;
 export const LIMITE_MENSAJES_DUENO: ReglaLimite = { max: 20, ventanaMs: 60_000 };
 export const TIPO_ALERTA_WHATSAPP = "whatsapp_sospechoso" satisfies Alert["tipo"];
@@ -70,6 +84,7 @@ const RESPUESTA_FALLIDA = "No pudimos crear el link de cobro. Escribe la venta d
 
 export type ResultadoProcesar =
   | "duplicado"
+  | "fuera_de_ventana"
   | "no_vinculado"
   | "limite"
   | "fraude"
@@ -146,17 +161,28 @@ export async function procesarMensajeEntrante(m: MensajeEntrante, canal: Messagi
   const indice = indiceTelefono(m.desde, pepperBlindIndex());
   const snap = await db.collection(COLLECTIONS.waVinculos).doc(indice).get();
   const vinculo = snap.exists ? WaVinculoSchema.safeParse({ ...snap.data(), id: snap.id }) : null;
-  if (!vinculo?.success || vinculo.data.telefonoIndex !== indice) {
+  const v = vinculo?.success && vinculo.data.telefonoIndex === indice ? vinculo.data : null;
+
+  // Mensajes viejos (o con reloj adelantado): no se procesan ni se responden.
+  const fueraDeVentana = !Number.isFinite(m.ts) || m.ts < ahora - MAX_ANTIGUEDAD_MENSAJE_MS ? "ts_antiguo" : m.ts > ahora + MAX_ADELANTO_MENSAJE_MS ? "ts_futuro" : null;
+  if (fueraDeVentana) {
+    if (v) {
+      await auditar(v.ownerUid, "whatsapp.mensaje", { coleccion: COLLECTIONS.waEventos, id: eventoId }, "rechazado", `tipo=${tipoMensaje(m)};ruta=fuera_de_ventana;${fueraDeVentana}`);
+    }
+    return "fuera_de_ventana";
+  }
+
+  if (!v) {
     await responder(canal, m.desde, eventoId, RESPUESTA_NO_VINCULADO);
     return "no_vinculado";
   }
-  const uid = vinculo.data.ownerUid;
+  const uid = v.ownerUid;
   if (!(await consumirCupoDueno(uid, ahora))) return "limite";
 
   const fraude: ResultadoFraude | null = m.botonId ? null : detectarFraudeWhatsApp({ texto: m.texto, adjunto: m.adjunto });
 
-  // Conversación del dueño (sellada). Con datos bancarios se guarda redactado.
-  const texto = m.texto && fraude?.senales.includes("datos_bancarios") ? redactarDatosBancarios(m.texto) : m.texto;
+  // Conversación del dueño (sellada): siempre redactada (minimización de datos bancarios).
+  const texto = m.texto ? redactarDatosBancarios(m.texto) : m.texto;
   await guardarMensajeConversacion({
     id: `in-${eventoId.slice(0, 40)}`,
     ownerUid: uid,
@@ -382,6 +408,9 @@ async function confirmarPropuesta(canal: MessagingChannel, c: { uid: string; des
       monto: r.venta.total,
       asunto: asuntoVentaChat(r.venta),
       emailPagador: email,
+      // Correo de la propia cuenta: queda marcado para que la interfaz pida el del comprador o comparta el link.
+      pagadorEmailEsPropio: true,
+      canal: "whatsapp",
       origen: { tipo: "venta_chat" },
       pagadorNombre: r.venta.cliente,
     });

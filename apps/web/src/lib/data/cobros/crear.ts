@@ -36,6 +36,14 @@ export interface EntradaCobroInterno {
   origen: { tipo: Charge["origen"]["tipo"]; id?: string };
   /** Nombre visible del pagador (opcional, sin RUT ni datos sensibles). */
   pagadorNombre?: string;
+  /**
+   * `emailPagador` es el correo de la PROPIA cuenta (no el del comprador), p. ej.
+   * desde WhatsApp, donde no se piden datos de terceros. Queda en el cobro como
+   * `pagadorEmailEsPropio: true` para que la interfaz pida el correo real o comparta el link.
+   */
+  pagadorEmailEsPropio?: boolean;
+  /** Canal por el que se pidió el cobro, si no es la app. Se agrega a la auditoría (`canal=whatsapp`). */
+  canal?: "whatsapp";
 }
 
 export type ResultadoCobroInterno =
@@ -43,7 +51,10 @@ export type ResultadoCobroInterno =
   | { ok: false; motivo: "entrada" | "proveedor" | "configuracion" | "limite"; mensaje: string };
 
 /**
- * Crea un cobro para `uid`. Precondición: `uid` viene de `requerirSesion()`.
+ * Crea un cobro para `uid`. Precondición: `uid` viene de `requerirSesion()` o de un
+ * vínculo verificado con confirmación por token (WhatsApp: `waVinculos` creado con
+ * código de un solo uso + botón con token de un solo uso de `waPropuestas`).
+ * Nunca de un dato que mande el cliente o el texto de un mensaje.
  * No llama `refresh()`: lo decide la Server Action que lo usa.
  */
 export async function crearCobroInterno(uid: string, e: EntradaCobroInterno): Promise<ResultadoCobroInterno> {
@@ -108,6 +119,7 @@ export async function crearCobroInterno(uid: string, e: EntradaCobroInterno): Pr
     origen: { tipo: e.origen.tipo, id: e.origen.id ?? id },
     ...(e.pagadorNombre ? { pagadorNombre: e.pagadorNombre } : {}),
     pagadorEmailSealed,
+    ...(e.pagadorEmailEsPropio ? { pagadorEmailEsPropio: true } : {}),
   });
 
   try {
@@ -124,7 +136,7 @@ export async function crearCobroInterno(uid: string, e: EntradaCobroInterno): Pr
           accion: "cobro.crear",
           recurso: { coleccion: COLLECTIONS.charges, id },
           resultado: "ok",
-          motivo: `origen_${e.origen.tipo}_proveedor_${proveedor.nombre}`,
+          motivo: `origen_${e.origen.tipo}_proveedor_${proveedor.nombre}${e.canal ? `;canal=${e.canal}` : ""}`,
         },
         cabeza,
       );

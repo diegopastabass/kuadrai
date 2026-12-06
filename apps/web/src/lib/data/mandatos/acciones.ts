@@ -188,13 +188,15 @@ export async function crearMandato(_previo: EstadoAccionMandato, entrada: unknow
 // ---------------------------------------------------------------- Revocar
 
 /**
- * ¿El pago preparado tiene un pago con wallet en curso o hecho? (`payouts/{ppId}`
- * en un estado distinto de `fallido`, o ilegible o de otro dueño: falla cerrado).
+ * ¿El pago preparado tiene un pago con wallet en curso o hecho? Solo cuenta un
+ * `payouts/{ppId}` LEGIBLE, del MISMO dueño y en un estado distinto de `fallido`.
+ * T-44e: un payout ilegible o de otro `ownerUid` no excluye el pago del bloqueo
+ * (al revocar, lo seguro es bloquear).
  */
 function payoutActivo(snap: { exists: boolean; get(campo: string): unknown }, uid: string): boolean {
-  if (!snap.exists) return false;
+  if (!snap.exists || snap.get("ownerUid") !== uid) return false;
   const estado = EstadoPayoutSchema.safeParse(snap.get("estado"));
-  return !estado.success || snap.get("ownerUid") !== uid || estado.data !== "fallido";
+  return estado.success && estado.data !== "fallido";
 }
 
 export async function revocarMandato(entrada: unknown): Promise<EstadoAccionMandato> {

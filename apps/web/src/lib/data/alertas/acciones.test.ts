@@ -203,6 +203,33 @@ describe("responderAlerta", () => {
     expect(h.fs.leer(COLLECTIONS.alerts, ajena)).toMatchObject({ estado: "abierta", retencion: { activa: true } });
   });
 
+  it("T-45b: rechaza alertas whatsapp_sospechoso y posible_pago_doble aunque el id tenga forma de compra", async () => {
+    for (const tipo of ["whatsapp_sospechoso", "posible_pago_doble"] as const) {
+      const id = idAlertaCompra(UID, `mov-${tipo}`);
+      h.fs.sembrar(
+        COLLECTIONS.alerts,
+        id,
+        AlertSchema.parse({
+          id,
+          ownerUid: UID,
+          creadoEn: T0,
+          actualizadoEn: T0,
+          tipo,
+          severidad: "media",
+          estado: "abierta",
+          resumen: "Alerta sintética",
+          retencion: { activa: false, desde: T0, alcance: ["pagos_preparados"], mandatosSuspendidos: [] },
+        } satisfies Alert),
+      );
+      const antes = escrituras();
+      for (const respuesta of ["fui_yo", "no_lo_reconozco"] as const) {
+        expect(await responderAlerta({ alertId: id, respuesta })).toEqual({ ok: false, mensaje: "No encontramos esa alerta." });
+      }
+      expect(escrituras()).toBe(antes);
+      expect(h.fs.leer(COLLECTIONS.alerts, id)).toMatchObject({ estado: "abierta", tipo });
+    }
+  });
+
   it("fui_yo levanta la retención y reactiva solo los mandatos suspendidos no vencidos de su lista", async () => {
     sembrarMovimientos(UID);
     h.fs.sembrar(COLLECTIONS.mandates, "mdt-1", mandato("mdt-1", UID));

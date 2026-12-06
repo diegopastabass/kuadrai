@@ -69,8 +69,20 @@ export function advertenciaWhatsApp(senales: readonly SenalWa[]): string {
 
 /**
  * Para guardar en la conversación del dueño (sellado): reemplaza secuencias de 6
- * o más dígitos y RUT por "••••" (minimización de datos bancarios).
+ * o más dígitos y RUT por "••••" (minimización de datos bancarios). Se aplica a
+ * TODO entrante (T-45b). Los montos con "$" ("$1.200.000") se conservan, como en
+ * el detector: son el precio de la venta, no una cuenta.
  */
 export function redactarDatosBancarios(texto: string): string {
-  return texto.replace(/\b\d{1,2}\.?\d{3}\.?\d{3}-[\dkK]\b/g, "••••").replace(/\d(?:[\s.-]?\d){5,}/g, "••••");
+  // Solo se conservan montos con forma plausible ("$1.200.000", "$ 15000"): hasta
+  // 9 dígitos, sin decimales largos. "$ 12345678901" o "$1.000,123456789" se tapan.
+  const montos: string[] = [];
+  const protegido = texto.replace(/\$\s?(?:\d{1,3}(?:\.\d{3}){1,2}|\d{1,9})(?![\d.,]*\d)/g, (m) => {
+    montos.push(m);
+    return `\u0000${montos.length - 1}\u0000`;
+  });
+  const redactado = protegido
+    .replace(/\b\d{1,2}\.?\d{3}\.?\d{3}-[\dkK]\b/g, "••••")
+    .replace(/\d(?:[\s.-]?\d){5,}/g, "••••");
+  return redactado.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => montos[Number(i)] ?? "••••");
 }

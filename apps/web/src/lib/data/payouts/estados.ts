@@ -23,6 +23,11 @@ import "server-only";
  * - banking_error / fraud_prevention → si el pago preparado estaba `listo`, queda
  *   `bloqueado` con el motivo y se libera la reserva del mandato (como la
  *   cancelación de `pagos/preparar.ts`). Un `cancelado` no se toca.
+ * - fallido (servidor o `resolverPayoutFallidoManual`, T-44e) → no salió plata. Si el
+ *   pago preparado estaba `listo` y su mandato ya no está `vigente` (revocado,
+ *   suspendido, expirado, ilegible o ajeno), queda `bloqueado` y se libera la
+ *   reserva del mandato si es legible y propio. Con el mandato vigente sigue `listo`
+ *   (vuelve el link de Payku). Se audita `mandato=<estado>`.
  * - transición inválida → no cambia nada y se audita como rechazo.
  * - un `reservado` sin identificador de más de 2 minutos pasa a `incierto`.
  *
@@ -39,6 +44,7 @@ import {
   type AuditEvent,
   type Charge,
   type EstadoPayout,
+  type Mandate,
   type Payout,
   type PreparedPayment,
 } from "@kuadrai/shared";
@@ -69,6 +75,10 @@ const MOTIVO_BLOQUEO: Record<string, string> = {
   banking_error: "Payku rechazó el pago por un error bancario. No salió plata; revisa los datos de la cuenta con quien cobra.",
   fraud_prevention: "Payku detuvo el pago por prevención de fraude. No salió plata; revísalo antes de intentar otra vez.",
 };
+/** T-44e: payout fallido con el mandato del pago ya no vigente. */
+export const MOTIVO_FALLIDO_SIN_MANDATO = "El pago con wallet no se envió y el mandato que lo cubría ya no está vigente. No salió plata; firma un mandato nuevo si quieres pagarlo.";
+/** Estados desde los que un payout se puede cerrar a mano como `fallido` (Payku no lo conoce). */
+const DESDE_MANUAL: ReadonlySet<EstadoPayout> = new Set(["reservado", "incierto"]);
 
 export type ResultadoEstadoPayout =
   | { resultado: "aplicado"; desde: EstadoPayout; estado: EstadoPayout }
@@ -99,7 +109,8 @@ async function auditorEnTransaccion(tx: Transaction, uids: string[]) {
 
 interface OpcionesInternas {
   actor: AuditEvent["actor"];
-  tabla: OrigenTransicion;
+  /** `manual`: solo reservado | incierto → fallido (`resolverPayoutFallidoManual`). */
+  tabla: OrigenTransicion | "manual";
   /** Código de origen para la auditoría (`reconsulta`, `webhook`, `crear`…). */
   origen?: string | undefined;
   /** `identifier_payout` confirmado por la reconsulta (solo se guarda si el payout no tenía). */
@@ -130,7 +141,21 @@ async function aplicarInterno(payoutId: string, hacia: EstadoPayout, motivo: str
       auditar({ ownerUid: uid, actor: o.actor, accion: "payout.estado", recurso, resultado: "rechazado", motivo: `requiere_reconsulta;de=${desde};a=${hacia}${sufijo}` });
       return { resultado: "requiere_reconsulta", estado: desde };
     }
-    const evaluacion = evaluarTransicion(desde, hacia, o.tabla);
+    // Un payout que Payku ya identificó no se cierra a mano: si existía y sale `success`
+    // después, `fallido` (terminal) lo taparía y volvería el link (pago doble). Se reconsulta.
+    if (o.tabla === "manual" && payout.identificadorPayout && desde !== hacia) {
+      const auditar = await auditorEnTransaccion(tx, [uid]);
+      auditar({ ownerUid: uid, actor: o.actor, accion: "payout.estado", recurso, resultado: "rechazado", motivo: `requiere_reconsulta;con_identificador;de=${desde};a=${hacia}${sufijo}` });
+      return { resultado: "requiere_reconsulta", estado: desde };
+    }
+    const evaluacion =
+      o.tabla === "manual"
+        ? desde === hacia
+          ? "sin_cambios"
+          : hacia === "fallido" && DESDE_MANUAL.has(desde)
+            ? "aplicar"
+            : "invalida"
+        : evaluarTransicion(desde, hacia, o.tabla);
     if (evaluacion === "sin_cambios") return { resultado: "sin_cambios", estado: desde };
     if (evaluacion === "invalida") {
       const auditar = await auditorEnTransaccion(tx, [uid]);
@@ -140,21 +165,26 @@ async function aplicarInterno(payoutId: string, hacia: EstadoPayout, motivo: str
 
     const esExito = hacia === "success";
     const esRechazo = ESTADOS_RECHAZO_PAYKU.has(hacia);
+    const esFallido = hacia === "fallido";
     let pp: PreparedPayment | null = null;
     let cobro: Charge | null = null;
-    let mandatoUsado: number | null = null;
+    /** Mandato del pago preparado, solo si es legible y del mismo dueño. */
+    let mandato: Mandate | null = null;
     const ppRef = db.collection(COLLECTIONS.preparedPayments).doc(payout.preparedPaymentId);
     const cobroRef = db.collection(COLLECTIONS.charges).doc(payout.chargeId);
-    if (esExito || esRechazo) {
+    if (esExito || esRechazo || esFallido) {
       const ppSnap = await tx.get(ppRef);
       const ppP = ppSnap.exists ? PreparedPaymentSchema.safeParse({ ...ppSnap.data(), id: ppSnap.id }) : null;
       pp = ppP?.success && ppP.data.ownerUid === uid ? ppP.data : null;
-      if (esRechazo && pp?.estado === "listo" && pp.mandateId) {
+      if ((esRechazo || esFallido) && pp?.estado === "listo" && pp.mandateId) {
         const mSnap = await tx.get(db.collection(COLLECTIONS.mandates).doc(pp.mandateId));
         const mP = mSnap.exists ? MandateSchema.safeParse({ ...mSnap.data(), id: mSnap.id }) : null;
-        if (mP?.success && mP.data.ownerUid === uid) mandatoUsado = mP.data.usadoTotal;
+        if (mP?.success && mP.data.ownerUid === uid) mandato = mP.data;
       }
     }
+    // T-44e: fallido con el mandato ya no vigente (o ilegible/ajeno) → el pago no puede seguir "listo".
+    const fallidoSinMandato = esFallido && pp?.estado === "listo" && !!pp.mandateId && mandato?.estado !== "vigente";
+    const estadoMandato = esFallido && pp?.estado === "listo" && pp.mandateId ? (mandato ? mandato.estado : "ilegible") : null;
     if (esExito) {
       const cSnap = await tx.get(cobroRef);
       const cP = cSnap.exists ? ChargeSchema.safeParse({ ...cSnap.data(), id: cSnap.id }) : null;
@@ -213,11 +243,21 @@ async function aplicarInterno(payoutId: string, hacia: EstadoPayout, motivo: str
       }
       // El reembolso solo se PROPONE en la alerta (regla de dinero 1).
       if (lecturaAlerta) crearAlertaPagoDobleEnTransaccion(tx, lecturaAlerta, { ownerUid: uid, monto: payout.monto, origen: "payout", ahora });
-    } else if (esRechazo && pp?.estado === "listo") {
-      tx.set(ppRef, PreparedPaymentSchema.parse({ ...pp, estado: "bloqueado", motivosBloqueo: [MOTIVO_BLOQUEO[hacia]!], actualizadoEn: ahora } satisfies PreparedPayment));
+    } else if ((esRechazo || fallidoSinMandato) && pp?.estado === "listo") {
+      const motivoBloqueo = esRechazo ? MOTIVO_BLOQUEO[hacia]! : MOTIVO_FALLIDO_SIN_MANDATO;
+      tx.set(
+        ppRef,
+        PreparedPaymentSchema.parse({
+          ...pp,
+          estado: "bloqueado",
+          ...(fallidoSinMandato ? { verificaciones: { ...pp.verificaciones, dentroDeMandato: false } } : {}),
+          motivosBloqueo: [motivoBloqueo],
+          actualizadoEn: ahora,
+        } satisfies PreparedPayment),
+      );
       ppDespues = "bloqueado";
-      if (mandatoUsado !== null && pp.mandateId) {
-        tx.update(db.collection(COLLECTIONS.mandates).doc(pp.mandateId), { usadoTotal: Math.max(0, mandatoUsado - pp.monto), actualizadoEn: ahora });
+      if (mandato && pp.mandateId) {
+        tx.update(db.collection(COLLECTIONS.mandates).doc(pp.mandateId), { usadoTotal: Math.max(0, mandato.usadoTotal - pp.monto), actualizadoEn: ahora });
         reservaLiberada = 1;
       }
     }
@@ -228,7 +268,7 @@ async function aplicarInterno(payoutId: string, hacia: EstadoPayout, motivo: str
       accion: "payout.estado",
       recurso,
       resultado: "ok",
-      motivo: `de=${desde};a=${hacia}${esExito || esRechazo ? `;pp=${ppAntes}->${ppDespues};reservaLiberada=${reservaLiberada}${cobroResultado}` : ""}${sufijo}`,
+      motivo: `de=${desde};a=${hacia}${esExito || esRechazo || estadoMandato ? `;pp=${ppAntes}->${ppDespues};reservaLiberada=${reservaLiberada}${cobroResultado}` : ""}${estadoMandato ? `;mandato=${estadoMandato}` : ""}${sufijo}`,
       ...(pp?.mandateId ? { mandateId: pp.mandateId } : {}),
     });
     return { resultado: "aplicado", desde, estado: hacia };
@@ -251,6 +291,24 @@ export async function aplicarEstadoPayout(
     tabla: "servidor",
     origen: opciones.origen,
     identificadorPayout: opciones.identificadorPayout,
+  });
+}
+
+/**
+ * Resolución manual (T-44d/T-44e): alguien del equipo verificó en el panel de Payku
+ * que el payout `reservado` o `incierto` NO existe (no salió plata) y lo cierra
+ * como `fallido`. Mismos efectos que el `fallido` del servidor, en una
+ * transacción con su auditoría. Solo para scripts de operación con el Admin SDK:
+ * no es una Server Action. Cualquier otro estado → `transicion_invalida`.
+ */
+export async function resolverPayoutFallidoManual(
+  payoutId: string,
+  opciones: { actor?: AuditEvent["actor"]; motivo?: string } = {},
+): Promise<ResultadoEstadoPayout> {
+  return aplicarInterno(payoutId, "fallido", opciones.motivo ?? "verificado_en_panel", {
+    actor: opciones.actor ?? { tipo: "sistema", id: "payouts-manual" },
+    tabla: "manual",
+    origen: "manual",
   });
 }
 

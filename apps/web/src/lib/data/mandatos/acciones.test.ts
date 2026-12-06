@@ -254,7 +254,7 @@ describe("revocarMandato", () => {
     expect((await revocarMandato({ mandatoId: m!.id })).estado).toBe("error");
   });
 
-  it("T-44d: un pago listo con pago con wallet en curso no se bloquea: se audita y se avisa (fallido sí se bloquea)", async () => {
+  it("T-44d/T-44e: solo un payout legible, propio y no fallido evita el bloqueo; ilegible o ajeno se bloquea", async () => {
     await crearMandato(ESTADO_INICIAL_MANDATO, entrada());
     const [m] = mandatosDe(PYME);
     const pp = (id: string): Datos => ({
@@ -272,20 +272,21 @@ describe("revocarMandato", () => {
       estado: "listo",
     });
     const payout = (id: string, estado: unknown, owner = PYME): Datos => ({ id, ownerUid: owner, estado, monto: 2000, chargeId: `chg-${id}` });
-    for (const id of ["pp-enpago", "pp-ilegible", "pp-ajeno", "pp-fallido", "pp-sin"]) h.fs.sembrar(COLLECTIONS.preparedPayments, id, pp(id));
+    for (const id of ["pp-enpago", "pp-ilegible", "pp-ajeno", "pp-ajeno-pend", "pp-fallido", "pp-sin"]) h.fs.sembrar(COLLECTIONS.preparedPayments, id, pp(id));
     h.fs.sembrar(COLLECTIONS.payouts, "pp-enpago", payout("pp-enpago", "pending"));
     h.fs.sembrar(COLLECTIONS.payouts, "pp-ilegible", payout("pp-ilegible", "???"));
     h.fs.sembrar(COLLECTIONS.payouts, "pp-ajeno", payout("pp-ajeno", "fallido", OTRA));
+    h.fs.sembrar(COLLECTIONS.payouts, "pp-ajeno-pend", payout("pp-ajeno-pend", "pending", OTRA));
     h.fs.sembrar(COLLECTIONS.payouts, "pp-fallido", payout("pp-fallido", "fallido"));
 
     const r = await revocarMandato({ mandatoId: m!.id });
     expect(r).toEqual({
       estado: "ok",
-      mensaje: "Mandato revocado. Bloqueamos 2 pagos preparados bajo este mandato. Ojo: 3 pagos ya se están pagando con wallet y revocar no los detiene. Revisa su estado en Pagos.",
+      mensaje: "Mandato revocado. Bloqueamos 5 pagos preparados bajo este mandato. Ojo: 1 pago ya se está pagando con wallet y revocar no lo detiene. Revisa su estado en Pagos.",
     });
-    for (const id of ["pp-enpago", "pp-ilegible", "pp-ajeno"]) expect(h.fs.leer(COLLECTIONS.preparedPayments, id)!.estado, id).toBe("listo");
-    for (const id of ["pp-fallido", "pp-sin"]) expect(h.fs.leer(COLLECTIONS.preparedPayments, id)!.estado, id).toBe("bloqueado");
-    expect(eventos(PYME).at(-1)!.motivo).toBe("estadoPrevio=vigente;pagosBloqueados=2;pagosEnPagoWallet=3");
+    expect(h.fs.leer(COLLECTIONS.preparedPayments, "pp-enpago")!.estado).toBe("listo");
+    for (const id of ["pp-ilegible", "pp-ajeno", "pp-ajeno-pend", "pp-fallido", "pp-sin"]) expect(h.fs.leer(COLLECTIONS.preparedPayments, id)!.estado, id).toBe("bloqueado");
+    expect(eventos(PYME).at(-1)!.motivo).toBe("estadoPrevio=vigente;pagosBloqueados=5;pagosEnPagoWallet=1");
   });
 
   it("T-44d: con un solo pago en wallet el aviso va en singular", async () => {

@@ -17,7 +17,7 @@ vi.mock("./proveedor", () => ({
   },
 }));
 
-const { aplicarEstadoPayout, reconsultarPayout, procesarNotificacionPayout } = await import("./estados");
+const { aplicarEstadoPayout, reconsultarPayout, procesarNotificacionPayout, resolverPayoutFallidoManual, MOTIVO_FALLIDO_SIN_MANDATO } = await import("./estados");
 const { idAlertaPagoDoble } = await import("@/lib/data/alertas/pago-doble");
 
 const T0 = Date.parse("2026-12-05T15:00:00Z");
@@ -259,6 +259,86 @@ describe("reconsulta success: pago preparado y cobro PayIn (pago doble)", () => 
     expect(r.tipo).toBe("procesado");
     expect(h.fs.leer("payouts", PP)!.estado).toBe("success");
     expect(acciones()[0]).toEqual(["payout.reconsultar", "error", "verificacion_monto_ausente;origen=reconsulta;motivo=payku_success"]);
+    expect(cadenaValida()).toBe(true);
+  });
+});
+
+describe("T-44e: payout fallido con el mandato ya no vigente", () => {
+  it.each(["revocado", "suspendido", "expirado"] as const)("servidor, mandato %s: pago bloqueado y reserva liberada en la misma transacción", async (estadoMandato) => {
+    h.fs.sembrar("mandates", "m-1", mandatoDoc({ estado: estadoMandato }));
+    h.fs.sembrar("payouts", PP, payoutDoc({ estado: "reservado", identificadorPayout: undefined }));
+    expect(await aplicarEstadoPayout(PP, "fallido", "wallet_cuenta")).toEqual({ resultado: "aplicado", desde: "reservado", estado: "fallido" });
+    const pp = h.fs.leer("preparedPayments", PP)!;
+    expect(pp).toMatchObject({ estado: "bloqueado", motivosBloqueo: [MOTIVO_FALLIDO_SIN_MANDATO], verificaciones: { dentroDeMandato: false } });
+    expect(h.fs.leer("mandates", "m-1")).toMatchObject({ usadoTotal: 10_000, estado: estadoMandato });
+    // Payout, pago, mandato y auditoría en un solo commit.
+    const lote = h.fs.commits.at(-1)!;
+    expect(new Set(lote.map((w) => w.col))).toEqual(new Set(["payouts", "preparedPayments", "mandates", "audit", "auditHeads"]));
+    expect(auditoria().at(-1)).toMatchObject({
+      accion: "payout.estado",
+      resultado: "ok",
+      motivo: `de=reservado;a=fallido;pp=listo->bloqueado;reservaLiberada=1;mandato=${estadoMandato};motivo=wallet_cuenta`,
+      mandateId: "m-1",
+    });
+    expect(cadenaValida()).toBe(true);
+  });
+
+  it("servidor, mandato vigente: el pago sigue listo y la reserva intacta (como antes)", async () => {
+    h.fs.sembrar("payouts", PP, payoutDoc({ estado: "reservado", identificadorPayout: undefined }));
+    await aplicarEstadoPayout(PP, "fallido");
+    expect(h.fs.leer("preparedPayments", PP)).toMatchObject({ estado: "listo", motivosBloqueo: [] });
+    expect(h.fs.leer("mandates", "m-1")).toMatchObject({ usadoTotal: 12_000 });
+    expect(auditoria().at(-1)!.motivo).toBe("de=reservado;a=fallido;pp=listo->listo;reservaLiberada=0;mandato=vigente");
+  });
+
+  it("mandato ajeno o inexistente: bloquea sin tocar la reserva de nadie", async () => {
+    h.fs.sembrar("mandates", "m-1", mandatoDoc({ ownerUid: "u-otra", estado: "revocado" }));
+    h.fs.sembrar("payouts", PP, payoutDoc({ estado: "reservado" }));
+    await aplicarEstadoPayout(PP, "fallido");
+    expect(h.fs.leer("preparedPayments", PP)!.estado).toBe("bloqueado");
+    expect(h.fs.leer("mandates", "m-1")).toMatchObject({ usadoTotal: 12_000 });
+    expect(auditoria().at(-1)!.motivo).toBe("de=reservado;a=fallido;pp=listo->bloqueado;reservaLiberada=0;mandato=ilegible");
+  });
+
+  it("pago que no estaba listo o sin mandato: no se toca", async () => {
+    h.fs.sembrar("mandates", "m-1", mandatoDoc({ estado: "revocado" }));
+    h.fs.sembrar("preparedPayments", PP, ppDoc({ estado: "cancelado", motivosBloqueo: ["anulado"] }));
+    h.fs.sembrar("payouts", PP, payoutDoc({ estado: "reservado" }));
+    await aplicarEstadoPayout(PP, "fallido");
+    expect(h.fs.leer("preparedPayments", PP)!.estado).toBe("cancelado");
+    expect(h.fs.leer("mandates", "m-1")).toMatchObject({ usadoTotal: 12_000 });
+    expect(auditoria().at(-1)!.motivo).toBe("de=reservado;a=fallido");
+  });
+
+  it("resolución manual: incierto → fallido con el mandato revocado bloquea y libera; solo desde reservado o incierto", async () => {
+    h.fs.sembrar("mandates", "m-1", mandatoDoc({ estado: "revocado" }));
+    h.fs.sembrar("payouts", PP, payoutDoc({ estado: "incierto", identificadorPayout: undefined }));
+    expect(await resolverPayoutFallidoManual(PP)).toEqual({ resultado: "aplicado", desde: "incierto", estado: "fallido" });
+    expect(h.fs.leer("preparedPayments", PP)!.estado).toBe("bloqueado");
+    expect(h.fs.leer("mandates", "m-1")).toMatchObject({ usadoTotal: 10_000 });
+    expect(auditoria().at(-1)).toMatchObject({
+      actor: { tipo: "sistema", id: "payouts-manual" },
+      motivo: "de=incierto;a=fallido;pp=listo->bloqueado;reservaLiberada=1;mandato=revocado;origen=manual;motivo=verificado_en_panel",
+    });
+    // Idempotente: otra vez no cambia nada.
+    expect(await resolverPayoutFallidoManual(PP)).toEqual({ resultado: "sin_cambios", estado: "fallido" });
+    expect(h.fs.leer("mandates", "m-1")).toMatchObject({ usadoTotal: 10_000 });
+    for (const desde of ["pending", "processing", "success"] as const) {
+      h.fs.sembrar("payouts", PP, payoutDoc({ estado: desde, identificadorPayout: undefined }));
+      expect(await resolverPayoutFallidoManual(PP)).toEqual({ resultado: "transicion_invalida", desde, estado: desde });
+    }
+    expect(cadenaValida()).toBe(true);
+  });
+
+  it("resolución manual: un payout con identificador de Payku no se cierra a mano (requiere reconsulta)", async () => {
+    h.fs.sembrar("mandates", "m-1", mandatoDoc({ estado: "vigente" }));
+    for (const desde of ["reservado", "incierto"] as const) {
+      h.fs.sembrar("payouts", PP, payoutDoc({ estado: desde, identificadorPayout: "po999" }));
+      expect(await resolverPayoutFallidoManual(PP)).toEqual({ resultado: "requiere_reconsulta", estado: desde });
+      expect(h.fs.leer("payouts", PP)!.estado).toBe(desde);
+      expect(auditoria().at(-1)!.motivo).toMatch(/^requiere_reconsulta;con_identificador;de=/);
+    }
+    expect(h.fs.leer("preparedPayments", PP)!.estado).toBe("listo");
     expect(cadenaValida()).toBe(true);
   });
 });
