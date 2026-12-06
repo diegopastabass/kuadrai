@@ -208,7 +208,7 @@ Pedidos de la organización: SII más simple para el prestador de servicios, "ll
 - Tope diario del wallet: `payouts where ownerUid limit 200` sin filtro de fecha; con 200+ payouts bloquea. Falta índice (ownerUid, creadoEn).
 - Harness de Firestore en memoria sin contención: las carreras (reconsulta paralela, tope de reglas) no se prueban de verdad.
 - T-47: la cartola mock es la misma para cualquier usuario (solo demo; en producción debe fallar o avisar); huella de glosa en `expenseRules` es sha256 sin pepper (pasar a HMAC); dedupe de BHE lee hasta 1000 receipts.
-- Deploy: código listo (T-49/T-50/T-51); falta que alguien con acceso a GCP siga `docs/deploy.md` (Blaze, App Hosting, secretos, reglas/índices, URLs en el panel de Payku) y la aprobación del líder. Con tokens de Payku sandbox no aparece "Simular pago" (se paga con tarjeta de prueba); antes de encender WhatsApp real, purgar `waVinculos`.
+- Deploy (T-56, ADR-0010): la web va a **Render** y Firebase queda para Auth y Firestore. Código y plantillas listos (`render.yaml`, `deploy/render/`, `docs/deploy-render.md`); falta juntar las credenciales (config web, cuenta de servicio `kuadrai-render`, KEK/peppers, tokens Payku sandbox), crear el Blueprint en Render y la aprobación del líder. `docs/deploy.md` (App Hosting) queda como plan B. Con tokens de Payku sandbox no aparece "Simular pago" (se paga con tarjeta de prueba); antes de encender WhatsApp real, purgar `waVinculos`.
 - La skill frontend-slides trae scripts de terceros (`deploy.sh`, `export-pdf.sh`, `extract-pptx.py`): confirmar origen antes de ejecutarlos.
 
 - `server-only` aún no protege `@kuadrai/crypto` ni `@kuadrai/integrations` (hallazgo 6 de T-06 y punto 7 de T-10): requiere la dependencia y un mock en Vitest.

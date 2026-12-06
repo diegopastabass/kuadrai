@@ -35,7 +35,7 @@
 
 ## Stack y comandos
 
-Next.js 16.5 (App Router, TS strict) en Firebase App Hosting (Node 22) · Firebase Auth (session cookies) · Firestore + Rules · Storage · Functions 2nd gen · Genkit detrás de `LlmPort` · Secret Manager · KMS · App Check · Zod · Vitest · Playwright · Emulator Suite · UI con Astryx + tokens de `brand/` (ADR-0006).
+Next.js 16.5 (App Router, TS strict) en **Render** (Node 22, `render.yaml`, ADR-0010) con Firebase para Auth y Firestore · Firebase Auth (session cookies) · Firestore + Rules · Storage · Functions 2nd gen · Genkit detrás de `LlmPort` · Secret Manager · KMS · App Check · Zod · Vitest · Playwright · Emulator Suite · UI con Astryx + tokens de `brand/` (ADR-0006).
 
 **Costo mínimo (ADR-0007)**: Firebase en Blaze con la prueba gratuita de GCP. Antes de activar cualquier servicio que cueste, busca la alternativa más barata y agrégala a la tabla del ADR. Desarrollo y CI siempre con emuladores y `fake-llm`.
 
@@ -63,7 +63,7 @@ Estructura (de `docs/specs/mvp/design.md`): `apps/web`, `packages/{agents,shared
 - **Prohibido**: `git push --force`, rebase de commits ya subidos, commitear `.env*` o secretos, `--no-verify`.
 - CI rojo → arreglarlo es la tarea número uno de quien lo rompió.
 - Commits que tocan auth, datos personales, SII, Payku o mandatos: `/security-review` + subagente `payments-risk` antes del push.
-- Despliegues: rollouts automáticos de App Hosting **desactivados**. Cada rollout a producción es manual, con tag `demo-vN` y **aprobación del líder**.
+- Despliegues: auto-deploy de Render **desactivado** (`docs/deploy-render.md`). Cada rollout a producción es manual, con tag `demo-vN` y **aprobación del líder**.
 - Subagentes: **no** hacen `git commit`, `git push`, `pnpm install` ni `pnpm add`. Trabajan dentro de su allowlist de archivos; el líder integra.
 
 Carriles: **A** plataforma/seguridad · **B** SII/conciliación/Payku · **C** honorarios + copiloto tributario · **D** diseño/frontend.

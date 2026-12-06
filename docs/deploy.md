@@ -1,5 +1,7 @@
 # Deploy de la demo en Firebase App Hosting (T-49)
 
+> **Reemplazado por [`docs/deploy-render.md`](deploy-render.md) (ADR-0010):** la web corre en Render y Firebase queda para Auth y Firestore. Esta guía queda como plan B. Las secciones 5, 8 y 10 siguen valiendo y la guía de Render las referencia.
+
 > Para quien tiene acceso al proyecto real `kuadrai` en GCP. Cada paso que crea recursos o despliega es **manual y con aprobación del líder** (AGENTS.md). Costos: ADR-0007. KEK en Secret Manager: [ADR-0009](adr/0009-kek-secret-manager.md).
 >
 > Reglas: los valores de los secretos **nunca** pasan por el chat, un issue, un commit ni un archivo del repo. Se generan y se suben desde tu PowerShell. Payku **solo sandbox**.
