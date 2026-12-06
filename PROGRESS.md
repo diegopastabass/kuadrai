@@ -65,6 +65,7 @@
 | 2026-12-06 | T-49 | aca5026 | Base de deploy: `EnvKeyWrapper` (KEK en Secret Manager, ADR-0009), `apphosting.yaml` (min 0 / max 1, secretos por nombre, Payku sandbox), tope diario por día Santiago con índice, open finance mock solo con `KUADRAI_DEMO=1`, `docs/deploy.md` | auditor OK; payments-risk OK; 2412 + 130 |
 | 2026-12-06 | T-52 | 4a29e89 | CI rojo desde T-48: JWS ficticio literal en un test (gitleaks `jwt`, se ignora la huella exacta y ahora se arma en runtime) y test de conciliación dependiente de la fecha | 2412 + 130 |
 | 2026-12-06 | T-51 | 3f0240a | Seed remoto manual para el proyecto real: guard puro, misma KEK/peppers que App Hosting, verifica todo antes de escribir y aborta sin escribir; `--simular`; doc §10 | auditor OK; 2448 + 130 |
+| 2026-12-06 | T-53 | 66e01e2 | Modo demo en la nube con `KUADRAI_DEMO=1`: "Simular pago" de cobros (solo sin token de Payku) y simulador de WhatsApp autenticado; webhook público de WhatsApp sigue cerrado; PayOut nunca mock en la nube | auditor OK; payments-risk BLOQUEA (PayOut mock sobre cobro sandbox) → OK; 2497 + 130 |
 
 ## Estado de la Fase 0
 
@@ -205,7 +206,7 @@ Pedidos de la organización: SII más simple para el prestador de servicios, "ll
 - Tope diario del wallet: `payouts where ownerUid limit 200` sin filtro de fecha; con 200+ payouts bloquea. Falta índice (ownerUid, creadoEn).
 - Harness de Firestore en memoria sin contención: las carreras (reconsulta paralela, tope de reglas) no se prueban de verdad.
 - T-47: la cartola mock es la misma para cualquier usuario (solo demo; en producción debe fallar o avisar); huella de glosa en `expenseRules` es sha256 sin pepper (pasar a HMAC); dedupe de BHE lee hasta 1000 receipts.
-- Deploy: código listo (T-49/T-50/T-51); falta que alguien con acceso a GCP siga `docs/deploy.md` (Blaze, App Hosting, secretos, reglas/índices, URLs en el panel de Payku) y la aprobación del líder. En la nube "simular pago" y WhatsApp mock no corren (limitados a emuladores): falta habilitarlos con `KUADRAI_DEMO=1`.
+- Deploy: código listo (T-49/T-50/T-51); falta que alguien con acceso a GCP siga `docs/deploy.md` (Blaze, App Hosting, secretos, reglas/índices, URLs en el panel de Payku) y la aprobación del líder. Con tokens de Payku sandbox no aparece "Simular pago" (se paga con tarjeta de prueba); antes de encender WhatsApp real, purgar `waVinculos`.
 - La skill frontend-slides trae scripts de terceros (`deploy.sh`, `export-pdf.sh`, `extract-pptx.py`): confirmar origen antes de ejecutarlos.
 
 - `server-only` aún no protege `@kuadrai/crypto` ni `@kuadrai/integrations` (hallazgo 6 de T-06 y punto 7 de T-10): requiere la dependencia y un mock en Vitest.
