@@ -18,7 +18,7 @@ import { AvisoLaboral } from "../../../(app)/honorarios/_componentes/aviso-labor
 
 type Vigente = Extract<VistaConfirmacion, { estado: "vigente" }>;
 
-const fechaHora = new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const fechaHora = new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 /**
  * El cliente confirma todo o una parte (lo no marcado queda objetado), u objeta

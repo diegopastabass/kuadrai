@@ -6,7 +6,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
 import type { ConfirmacionVisible } from "@/lib/data/confirmaciones/consultas";
 
-const fechaHora = new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const fechaHora = new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 function etiqueta(c: ConfirmacionVisible): { label: string; color: "gray" | "blue" | "green" | "red" | "yellow" } {
   if (c.estadoLink === "vigente") return { label: "→ Esperando respuesta", color: "blue" };
