@@ -23,7 +23,7 @@ $fb = ".\node_modules\.bin\firebase.cmd"
 - [ ] **Desactivar los rollouts automáticos** (Configuración del backend → Implementación).
 - [ ] No lanzar el primer rollout todavía. Anotar el **dominio** que asigna (`https://<backend>--kuadrai.us-central1.hosted.app`) y el **id del backend**.
 
-`apps/web/apphosting.yaml` ya trae `runConfig` (0 a 2 instancias, 1 vCPU, 512 MiB) y las variables. **No lleva `NEXT_PUBLIC_*`**: en el build, App Hosting inyecta `FIREBASE_WEBAPP_CONFIG` (config web pública de la app asociada) y `FIREBASE_CONFIG`. `next.config.ts` expone `FIREBASE_WEBAPP_CONFIG` al navegador y `lib/firebase/client.ts` la lee si no hay `NEXT_PUBLIC_FIREBASE_*`. El Admin SDK usa `FIREBASE_CONFIG` y las credenciales de la cuenta de servicio del backend (ADC).
+`apps/web/apphosting.yaml` ya trae `runConfig` (0 a 1 instancia, 1 vCPU, 512 MiB) y las variables. **No lleva `NEXT_PUBLIC_*`**: en el build, App Hosting inyecta `FIREBASE_WEBAPP_CONFIG` (config web pública de la app asociada) y `FIREBASE_CONFIG`. `next.config.ts` expone `FIREBASE_WEBAPP_CONFIG` al navegador y `lib/firebase/client.ts` la lee si no hay `NEXT_PUBLIC_FIREBASE_*`. El Admin SDK usa `FIREBASE_CONFIG` y las credenciales de la cuenta de servicio del backend (ADC).
 
 ## 2. Secretos en Secret Manager
 
