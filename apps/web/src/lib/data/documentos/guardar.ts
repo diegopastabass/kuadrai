@@ -6,16 +6,24 @@ import "server-only";
  * (dueño, `creadoEn`, `estadoPago`, ids deterministas) viven en el plan puro
  * `./plan-guardado`; aquí solo se lee y se escribe.
  */
-import { COLLECTIONS } from "@kuadrai/shared";
+import { COLLECTIONS, type Receipt } from "@kuadrai/shared";
 import { leerCabeza, registrarEnTransaccion } from "@/lib/audit/registrar";
 import { firestoreAdmin } from "@/lib/firebase/admin";
 import { evaluarLimite, LIMITES_DOCUMENTOS, type AccionLimitada, type ResultadoLimite } from "./limite";
 import type { OrigenSii } from "./consentimiento";
 import { exigirConsentimientoEnTx } from "./consentimiento-servidor";
-import { planificarGuardado, type ConteoGuardado, type DocumentoAGuardar, type ObligacionAGuardar } from "./plan-guardado";
+import { ConflictoDeDuenoError, planificarGuardado, type ConteoGuardado, type DocumentoAGuardar, type ObligacionAGuardar } from "./plan-guardado";
 
 export type { ConteoGuardado, DocumentoAGuardar, ObligacionAGuardar } from "./plan-guardado";
 
+/** Conteo del guardado; `boletasNuevas` solo aparece si se pidieron boletas (T-46). */
+export type ConteoConBoletas = ConteoGuardado & { boletasNuevas?: number };
+
+/**
+ * `boletas` (T-46): `receipts` ya planificadas por `planificarBoletas`. Se crean
+ * SOLO si no existen (nunca se reescribe una boleta: conserva cruce, acuerdo y
+ * `actualizadoEn`); un id de otro dueño aborta todo con `ConflictoDeDuenoError`.
+ */
 export async function guardarEnTransaccion(
   uid: string,
   documentos: readonly DocumentoAGuardar[],
@@ -23,26 +31,38 @@ export async function guardarEnTransaccion(
   auditoria: {
     accion: string;
     recursoId: string;
-    motivo: (c: ConteoGuardado) => string;
+    motivo: (c: ConteoConBoletas) => string;
     /** Origen cuyo consentimiento `sii_archivo` vigente se exige DENTRO de la transacción. */
     consentimiento: OrigenSii;
   },
-): Promise<ConteoGuardado> {
+  boletas: readonly Receipt[] = [],
+): Promise<ConteoConBoletas> {
   const db = firestoreAdmin();
   const refsDoc = documentos.map((d) => db.collection(COLLECTIONS.taxDocuments).doc(d.id));
   const refsObl = obligaciones.map((o) => db.collection(COLLECTIONS.obligations).doc(o.id));
+  const refsBol = boletas.map((b) => db.collection(COLLECTIONS.receipts).doc(b.id));
 
   return db.runTransaction(async (tx) => {
     // Lecturas primero (regla de las transacciones de Firestore).
-    const todos = [...refsDoc, ...refsObl];
+    const todos = [...refsDoc, ...refsObl, ...refsBol];
     const snaps = todos.length > 0 ? await tx.getAll(...todos) : [];
     // Sin consentimiento vigente del dueño, la transacción aborta sin escribir nada.
     await exigirConsentimientoEnTx(tx, uid, auditoria.consentimiento);
     const cabeza = await leerCabeza(tx, uid);
-    const plan = planificarGuardado(uid, documentos, obligaciones, snaps.slice(0, refsDoc.length), snaps.slice(refsDoc.length), Date.now());
+    const finObl = refsDoc.length + refsObl.length;
+    const plan = planificarGuardado(uid, documentos, obligaciones, snaps.slice(0, refsDoc.length), snaps.slice(refsDoc.length, finObl), Date.now());
+    const previasBol = snaps.slice(finObl);
+    for (const s of previasBol) if (s?.exists && s.get("ownerUid") !== uid) throw new ConflictoDeDuenoError();
+    const conteo: ConteoConBoletas = { ...plan.conteo };
+    if (boletas.length > 0) conteo.boletasNuevas = 0;
 
     plan.documentos.forEach((d, i) => tx.set(refsDoc[i]!, d));
     plan.obligaciones.forEach((o, i) => tx.set(refsObl[i]!, o));
+    boletas.forEach((b, i) => {
+      if (previasBol[i]?.exists || b.ownerUid !== uid) return;
+      tx.create(refsBol[i]!, b);
+      conteo.boletasNuevas = (conteo.boletasNuevas ?? 0) + 1;
+    });
     registrarEnTransaccion(
       tx,
       {
@@ -51,11 +71,11 @@ export async function guardarEnTransaccion(
         accion: auditoria.accion,
         recurso: { coleccion: COLLECTIONS.taxDocuments, id: auditoria.recursoId },
         resultado: "ok",
-        motivo: auditoria.motivo(plan.conteo),
+        motivo: auditoria.motivo(conteo),
       },
       cabeza,
     );
-    return plan.conteo;
+    return conteo;
   });
 }
 

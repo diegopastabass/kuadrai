@@ -22,3 +22,11 @@ export function idDocumentoSii(uid: string, doc: Pick<DocumentoSii, "origen" | "
 export function idObligacionSii(uid: string, origen: string, o: Pick<ObligacionSii, "tipo" | "periodo" | "vencimiento">): string {
   return `${origen}-obl-${hash(["obl", uid, origen, o.tipo, o.periodo ?? "", o.vencimiento])}`;
 }
+
+/**
+ * Boleta de honorarios creada desde una fuente SII (T-46): `<origen>-rcpt-<hash>`.
+ * El prefijo permite borrar solo lo importado al revocar el consentimiento.
+ */
+export function idBoletaSii(uid: string, origen: string, tipo: "BHE" | "BTE", folio: string): string {
+  return `${origen}-rcpt-${hash(["rcpt", uid, origen, tipo, folio])}`;
+}

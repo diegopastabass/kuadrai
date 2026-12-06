@@ -8,13 +8,15 @@
  */
 import { refresh } from "next/cache";
 import { z } from "zod";
-import { aadPara, blindIndexRut } from "@kuadrai/crypto";
-import { COLLECTIONS, SiiNoDisponibleError, sumarDias } from "@kuadrai/shared";
+import { aadPara, blindIndexRut, firmasIguales } from "@kuadrai/crypto";
+import { COLLECTIONS, SealedBoxSchema, SiiNoDisponibleError, sumarDias } from "@kuadrai/shared";
 import {
   ArchivoCsvError,
   crearSiiConnector,
   ProveedorNoConfiguradoError,
   RcvArchivoAdapter,
+  tieneBoletasHonorarios,
+  type BoletaHonorariosSii,
   type CodigoErrorArchivo,
   type CodigoErrorFila,
   type PerfilSii,
@@ -27,6 +29,7 @@ import { DecisionConsentimientoSchema, ORIGENES_SII, type OrigenSii } from "./co
 import { consentimientoVigente, registrarDecisionConsentimiento, revocarYBorrar, SinConsentimientoError } from "./consentimiento-servidor";
 import { consumirLimite, guardarEnTransaccion, type DocumentoAGuardar } from "./guardar";
 import { idDocumentoSii, idObligacionSii } from "./ids";
+import { planificarBoletas } from "./plan-boletas";
 import { mensajeEspera, type AccionLimitada } from "./limite";
 import { MAX_BYTES_RCV, MAX_FILAS_RCV, MESES_SINCRONIZACION, type EstadoAccionDocumentos } from "./tipos";
 import { hoySantiago } from "./vencimientos";
@@ -75,6 +78,30 @@ function perfilDesdeRoles(roles: readonly string[]): PerfilSii | undefined {
   return undefined;
 }
 
+/**
+ * RUT del contribuyente de la sesión, desde su perfil (`users/{uid}.rutSealed`,
+ * escrito solo por el servidor, nunca por un formulario de cobro). Es la
+ * identidad con que el SII (mock) atiende la consulta: el emisor de sus BHE.
+ * Falla cerrado: sin perfil, sin RUT, sello ilegible o un `rutIndex` que no
+ * calza → null, y las boletas quedan sin `emisorRutIndex`. Nunca se loguea.
+ */
+async function rutDelContribuyente(uid: string): Promise<string | null> {
+  try {
+    const snap = await firestoreAdmin().collection(COLLECTIONS.users).doc(uid).get();
+    if (!snap.exists) return null;
+    const caja = SealedBoxSchema.safeParse(snap.get("rutSealed"));
+    if (!caja.success) return null;
+    const rut = await obtenerSealer().open(caja.data, aadPara(uid, `${COLLECTIONS.users}/${uid}`));
+    const indice = snap.get("rutIndex");
+    // Defensa en profundidad: si el perfil trae índice, el RUT sellado debe calzar con él.
+    if (typeof indice === "string" && !firmasIguales(blindIndexRut(rut, pepperBlindIndex()), indice)) return null;
+    return rut;
+  } catch (e) {
+    console.error("documentos: no se pudo leer el RUT del perfil", e instanceof Error ? e.name : "desconocido");
+    return null;
+  }
+}
+
 const MENSAJE_SII: Record<SiiNoDisponibleError["codigo"], string> = {
   timeout: "El SII (simulado) no respondió a tiempo. Inténtalo de nuevo en un rato.",
   mantencion: "El SII (simulado) está en mantención. Inténtalo más tarde.",
@@ -98,8 +125,16 @@ export async function sincronizarSii(): Promise<EstadoAccionDocumentos> {
 
   let documentos: Awaited<ReturnType<typeof sii.listarDocumentos>>;
   let obligaciones: Awaited<ReturnType<typeof sii.listarObligaciones>>;
+  // T-46: BHE emitidas → `receipts` con `emisorRutIndex` (solo quien boletea honorarios).
+  const conBoletas = roles.includes("freelancer") && tieneBoletasHonorarios(sii);
+  let boletas: BoletaHonorariosSii[] = [];
   try {
-    [documentos, obligaciones] = await Promise.all([sii.listarDocumentos(consulta), sii.listarObligaciones(consulta)]);
+    const rut = conBoletas ? await rutDelContribuyente(uid) : null;
+    [documentos, obligaciones, boletas] = await Promise.all([
+      sii.listarDocumentos(consulta),
+      sii.listarObligaciones(consulta),
+      conBoletas && tieneBoletasHonorarios(sii) ? sii.listarBoletasEmitidas(consulta, { rut }) : Promise.resolve([]),
+    ]);
   } catch (e) {
     const codigo = e instanceof SiiNoDisponibleError ? e.codigo : e instanceof ProveedorNoConfiguradoError ? "proveedor_no_configurado" : "error";
     await registrarAuditoria({
@@ -130,6 +165,16 @@ export async function sincronizarSii(): Promise<EstadoAccionDocumentos> {
         return !ids || ids.has(id);
       });
     obligaciones = aGuardarObl.map((x) => x.obligacion);
+    // Boletas ya guardadas (seed u otra sincronización): no se duplican por tipo y folio.
+    const previas =
+      boletas.length > 0
+        ? (await firestoreAdmin().collection(COLLECTIONS.receipts).where("ownerUid", "==", uid).select("tipo", "folio").limit(1000).get()).docs.map((s) => ({
+            id: s.id,
+            tipo: s.get("tipo"),
+            folio: s.get("folio"),
+          }))
+        : [];
+    const planBoletas = planificarBoletas(uid, boletas, pepperBlindIndex, previas, Date.now());
     const conteo = await guardarEnTransaccion(
       uid,
       documentos.map((d) => ({ id: idDocumentoSii(uid, d), documento: d })),
@@ -138,14 +183,19 @@ export async function sincronizarSii(): Promise<EstadoAccionDocumentos> {
         accion: "sii.sincronizar",
         recursoId: `sii-${sii.nombre}`,
         motivo: (c) =>
-          `origen=${sii.nombre} desde=${desde} hasta=${hasta} documentos=${documentos.length} nuevos=${c.documentosNuevos} obligaciones=${obligaciones.length} nuevas=${c.obligacionesNuevas}`,
+          `origen=${sii.nombre} desde=${desde} hasta=${hasta} documentos=${documentos.length} nuevos=${c.documentosNuevos} obligaciones=${obligaciones.length} nuevas=${c.obligacionesNuevas}` +
+          (boletas.length > 0 ? ` boletas_nuevas=${c.boletasNuevas ?? 0} boletas_sin_emisor=${planBoletas.sinEmisor} boletas_duplicadas=${planBoletas.duplicadas}` : ""),
         consentimiento: "mock",
       },
+      planBoletas.boletas,
     );
     refresh();
+    const nuevasBoletas = conteo.boletasNuevas ?? 0;
     return {
       ok: true,
-      mensaje: `Listo: ${documentos.length} documentos (${conteo.documentosNuevos} nuevos) y ${obligaciones.length} obligaciones (${conteo.obligacionesNuevas} nuevas) de datos de demostración.`,
+      mensaje:
+        `Listo: ${documentos.length} documentos (${conteo.documentosNuevos} nuevos) y ${obligaciones.length} obligaciones (${conteo.obligacionesNuevas} nuevas) de datos de demostración.` +
+        (nuevasBoletas > 0 ? ` Registramos ${nuevasBoletas} boletas de honorarios.` : ""),
     };
   } catch (e) {
     if (e instanceof SinConsentimientoError) return rechazarSinConsentimiento(uid, "mock", "sii.sincronizar", `sii-${sii.nombre}`);
@@ -260,6 +310,8 @@ export async function subirRcv(_estadoPrevio: EstadoAccionDocumentos | null, for
     return { ok: false, mensaje: "No encontramos filas válidas para importar.", detalles };
   }
 
+  // T-46: el RCV no crea `receipts` ni escribe `emisorRutIndex`: sus columnas están
+  // `[NO VERIFICADO]` (`RCV_COLUMNAS_VERIFICADAS`) y las BHE no vienen en el RCV.
   try {
     const sealer = obtenerSealer();
     const pepper = pepperBlindIndex();
@@ -330,7 +382,7 @@ export async function revocarConsentimientoSii(_estadoPrevio: EstadoAccionDocume
     refresh();
     return {
       ok: true,
-      mensaje: `Revocaste el acceso. Borramos ${r.documentosBorrados} documentos${origen.data === "mock" ? ` y ${r.obligacionesBorradas} obligaciones` : ""} importados.`,
+      mensaje: `Revocaste el acceso. Borramos ${r.documentosBorrados} documentos${origen.data === "mock" ? ` y ${r.obligacionesBorradas} obligaciones` : ""} importados.${r.boletasBorradas > 0 ? ` También borramos ${r.boletasBorradas} boletas de honorarios de la demo.` : ""}${r.boletasConservadas > 0 ? ` Conservamos ${r.boletasConservadas} boletas porque ya respaldan un acuerdo o un pago.` : ""}`,
     };
   } catch (e) {
     console.error("revocarConsentimientoSii: fallo", e instanceof Error ? e.name : "desconocido");

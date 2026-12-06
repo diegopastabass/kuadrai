@@ -9,6 +9,7 @@ import {
   type ObligacionSii,
   type SiiConnector,
 } from "@kuadrai/shared";
+import { RCV_COLUMNAS_VERIFICADAS } from "./boletas-honorarios";
 import { ArchivoCsvError, decodificarCsv, esCeldaPeligrosa, LIMITES_CSV_POR_DEFECTO, parsearCsv, sinInvisibles, type LimitesCsv } from "./csv";
 import { esFechaReal } from "./fechas";
 
@@ -124,8 +125,15 @@ function limpiarTexto(valor: string, max: number): string {
   return sinInvisibles(valor.replace(/[\u0000-\u001f\u007f]/g, " ")).replace(/\s+/g, " ").trim().slice(0, max);
 }
 
+/**
+ * No implementa `FuenteBoletasHonorarios` (T-46): las BHE no van en el RCV
+ * (tipo `tipo_no_soportado`) y, como las columnas no están verificadas
+ * (`columnasVerificadas === false`), nada del RCV puede escribir `emisorRutIndex`.
+ */
 export class RcvArchivoAdapter implements SiiConnector {
   readonly nombre = "rcv_archivo" as const;
+  /** Las columnas del RCV están marcadas `[NO VERIFICADO]`: el RUT del archivo no identifica a un emisor. */
+  readonly columnasVerificadas = RCV_COLUMNAS_VERIFICADAS;
   private readonly texto: string;
   private readonly opciones: OpcionesRcv;
   private resultado: ResultadoRcv | undefined;

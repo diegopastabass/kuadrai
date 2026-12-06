@@ -15,23 +15,23 @@
 | | Cobros grupales | Un cobro, varios pagadores con estado individual | ⬜ |
 | | Pagar con alias o número | Alias kuadrAI (`@camila` / teléfono) → destino verificado sin mostrar la cuenta | ⬜ |
 | Pymes e independientes | Cobranza | Vista "Hoy", recordatorios con aprobación, links de cobro | ⬜ |
-| | Facturas | Conector SII, BHE/BTE, freelancer ↔ pyme, copiloto tributario | ⬜ |
-| | Ventas por chat | Mensaje → venta → link de cobro | ⬜ |
-| | Fiado | Libreta de fiado con abonos por Payku | ⬜ |
-| Agentes que manejan plata | Pagan y cobran | Agentes de Cobro y Pagos dentro de mandatos | ⬜ |
+| | Facturas | Conector SII, BHE/BTE, freelancer ↔ pyme, copiloto tributario | ✅ |
+| | Ventas por chat | Mensaje → venta → link de cobro | ✅ |
+| | Fiado | Libreta de fiado con abonos por Payku | ✅ |
+| Agentes que manejan plata | Pagan y cobran | Agentes de Cobro y Pagos dentro de mandatos | ✅ |
 | | Negocian precios | Negociador dentro de rangos autorizados | ⬜ |
-| | Se pagan entre ellos | Agente del freelancer emite link; el de la pyme lo verifica; la pyme paga con un clic | ⬜ |
-| Fraude y estafas | Suplantación | Cambio de cuenta bloqueado hasta reconfirmar por otro canal | ⬜ |
-| | Cuentas mula | Puntaje explicable de señales | ⬜ |
-| | WhatsApp | Urgencia / cuenta nueva / comprobantes falsos | ⬜ |
+| | Se pagan entre ellos | Agente del freelancer emite link; el de la pyme lo verifica; la pyme paga con un clic | ✅ |
+| Fraude y estafas | Suplantación | Cambio de cuenta bloqueado hasta reconfirmar por otro canal | 🟨 |
+| | Cuentas mula | Puntaje explicable de señales | 🟨 |
+| | WhatsApp | Urgencia / cuenta nueva / comprobantes falsos | ✅ |
 | | Prompt injection | PDF malicioso bloqueado por el mandato, con test | ⬜ |
 | Entender tu propia plata | Gastos | Agente Explicador por categoría | ⬜ |
-| | Deudas | Tributarias, fiado y lo que debo en un lugar | ⬜ |
-| | Ahorro | Metas + bolsa de impuestos | ⬜ |
+| | Deudas | Tributarias, fiado y lo que debo en un lugar | 🟨 |
+| | Ahorro | Metas + bolsa de impuestos | 🟨 |
 | | Lectura de cartolas | Cartola explicada en lenguaje simple | ⬜ |
-| Infraestructura financiera | Conciliación | Motor explicable + "Modo cuadre" | ⬜ |
-| | Finanzas abiertas | `OpenFinanceProvider` + consentimiento modelado según SFA | ⬜ |
-| | APIs de cobro y pago | Payku PayIn + webhooks; kuadrAI prepara, la persona paga | ⬜ |
+| Infraestructura financiera | Conciliación | Motor explicable + "Modo cuadre" | 🟨 motor listo; falta la vista "Modo cuadre" |
+| | Finanzas abiertas | `OpenFinanceProvider` + consentimiento modelado según SFA | ✅ |
+| | APIs de cobro y pago | Payku PayIn + webhooks; kuadrAI prepara, la persona paga | ✅ |
 
 ## Stack y comandos
 

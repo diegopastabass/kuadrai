@@ -10,6 +10,8 @@ describe("RUT módulo 11", () => {
   it("valida con y sin puntos", () => {
     expect(esRutValido("12.345.678-5")).toBe(true);
     expect(esRutValido("12345678-5")).toBe(true);
+    expect(esRutValido("0-0")).toBe(false);
+    expect(esRutValido("00.000.000-0")).toBe(false);
     expect(esRutValido("12.345.678-K")).toBe(false);
   });
   it("rechaza formatos inválidos", () => {

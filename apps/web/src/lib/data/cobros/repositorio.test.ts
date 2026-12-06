@@ -92,6 +92,43 @@ describe("listarCobros", () => {
     await expect(listarCobros("u-otra")).rejects.toThrow("No autorizado");
   });
 
+  // T-46: el aviso "comparte el link o pide el correo del comprador".
+  it("expone pagadorEmailEsPropio solo cuando el cobro lo trae en true; ausente o false no agrega la clave", async () => {
+    h.fs.sembrar("charges", "propio", cobro("propio", "u-cami", { creadoEn: T0 - 10, pagadorEmailEsPropio: true }));
+    h.fs.sembrar("charges", "ajenofalse", cobro("ajenofalse", "u-cami", { creadoEn: T0 - 20, pagadorEmailEsPropio: false }));
+    const filas = new Map((await listarCobros("u-cami")).map((f) => [f.id, f]));
+    expect(filas.get("propio")).toMatchObject({ pagadorEmailEsPropio: true, url: expect.any(String) });
+    expect(filas.get("ajenofalse")).not.toHaveProperty("pagadorEmailEsPropio");
+    // Cobros antiguos, sin el campo: la vista no lo inventa.
+    expect(filas.get("viejo")).not.toHaveProperty("pagadorEmailEsPropio");
+  });
+
+  it("un pagadorEmailEsPropio corrupto (no booleano) invalida el documento: no se lista", async () => {
+    h.fs.sembrar("charges", "corrupto", cobro("corrupto", "u-cami", { pagadorEmailEsPropio: "true" }));
+    const filas = await listarCobros("u-cami");
+    expect(filas.map((f) => f.id)).not.toContain("corrupto");
+  });
+
+  it("con pago con wallet en curso, el aviso se mantiene pero el link no", async () => {
+    h.fs.sembrar("charges", "propio-wallet", cobro("propio-wallet", "u-cami", { pagadorEmailEsPropio: true }));
+    h.fs.sembrar("payouts", "pp-propio-wallet", {
+      id: "pp-propio-wallet",
+      ownerUid: "u-rodrigo",
+      creadoEn: T0 - 1000,
+      actualizadoEn: T0 - 1000,
+      preparedPaymentId: "pp-propio-wallet",
+      chargeId: "propio-wallet",
+      cobradorId: "u-cami",
+      payoutAccountId: "pa-1",
+      monto: 18_000,
+      estado: "pending",
+      firmaHash: "f".repeat(64),
+    });
+    const fila = (await listarCobros("u-cami")).find((f) => f.id === "propio-wallet");
+    expect(fila).toMatchObject({ pagadorEmailEsPropio: true, enPagoWallet: true });
+    expect(fila).not.toHaveProperty("url");
+  });
+
   it("sin sesión redirige al login", async () => {
     h.sesion = null;
     await expect(listarCobros("u-cami")).rejects.toThrow("NEXT_REDIRECT");

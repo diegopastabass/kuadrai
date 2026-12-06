@@ -1,6 +1,14 @@
 // Adaptadores del SII (W2, T-08/09). Port: `SiiConnector` en @kuadrai/shared.
 export { crearSiiConnector } from "./fabrica";
 export {
+  RCV_COLUMNAS_VERIFICADAS,
+  rutEmisorNormalizado,
+  tieneBoletasHonorarios,
+  type BoletaHonorariosSii,
+  type ContribuyenteSii,
+  type FuenteBoletasHonorarios,
+} from "./boletas-honorarios";
+export {
   AVISO_IVA_DIGITAL,
   avisosDocumento,
   FUENTE_OBLIGACIONES_MOCK,

@@ -36,6 +36,12 @@ export interface CobroListado {
    * ofrece el link ni "Simular pago (demo)", para que nadie pague dos veces.
    */
   enPagoWallet?: true;
+  /**
+   * T-46: el correo que se le pasó a Payku es el del propio cobrador (p. ej. un
+   * cobro creado desde WhatsApp sin el correo del comprador). La interfaz debe
+   * decir "comparte el link o pide el correo del comprador". Ausente = no aplica.
+   */
+  pagadorEmailEsPropio?: true;
 }
 
 const MAX_LISTADO = 200;
@@ -103,6 +109,8 @@ export async function listarCobros(uid: string): Promise<CobroListado[]> {
       creadoEn: c.creadoEn,
       reconsultaPendiente: c.reconsultaPendiente === true,
       ...(enPagoWallet ? { enPagoWallet: true as const } : {}),
+      // Solo `true` estricto: un valor corrupto ("true", 1) no se muestra como aviso.
+      ...(c.pagadorEmailEsPropio === true ? { pagadorEmailEsPropio: true as const } : {}),
     });
   });
   return filas.sort((a, b) => b.creadoEn - a.creadoEn);

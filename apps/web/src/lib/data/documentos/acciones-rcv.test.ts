@@ -151,6 +151,20 @@ describe("subirRcv: CSV válido", () => {
     expect(auditoria().at(-1)!.motivo).toBe("registro=ventas filas=2 validas=2 rechazadas=0 nuevos=0 actualizados=1");
   });
 
+  // T-46: las columnas del RCV no están verificadas: nada del RCV escribe `emisorRutIndex` ni crea boletas.
+  it("RCV no verificado: ni ventas ni compras crean receipts ni escriben emisorRutIndex, aunque el usuario sea freelancer", async () => {
+    h.sesion = { uid: UID, roles: ["freelancer"] };
+    // Una fila BHE (no viene en el RCV) se rechaza; la factura sí se importa, sin índice de emisor.
+    const bhe = ["3", "BHE", "Del Giro", RUT_A, "Cliente Uno SpA", "77", "15/10/2026", "0", "100.000", "0", "100.000"].join(";");
+    const r = await subirRcv(null, form(csv(fila(1, RUT_A, "Cliente Uno SpA", "10"), bhe), { registro: "ventas" }));
+    expect(r.ok).toBe(true);
+    expect(r.detalles?.some((d) => /tipo de documento no soportado/.test(d))).toBe(true);
+    await subirRcv(null, form(csv(fila(1, RUT_B, "Proveedor SpA", "11")), { registro: "compras" }));
+    expect(Object.keys(h.fs.docs("receipts"))).toHaveLength(0);
+    expect(estadoCompleto()).not.toContain("emisorRutIndex");
+    expect(h.fs.commits.flat().some((w) => w.col === "receipts")).toBe(false);
+  });
+
   it("mismo folio con proveedores distintos son documentos distintos", async () => {
     await subirRcv(null, form(csv(fila(1, RUT_A, "Uno SpA", "5"), fila(2, RUT_B, "Dos SpA", "5"))));
     expect(docsDe()).toHaveLength(2);

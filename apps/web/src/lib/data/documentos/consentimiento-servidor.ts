@@ -9,7 +9,7 @@ import "server-only";
  * consentimiento vigente detrás del límite.
  */
 import { randomUUID } from "node:crypto";
-import type { Transaction } from "firebase-admin/firestore";
+import type { DocumentSnapshot, Transaction } from "firebase-admin/firestore";
 import { COLLECTIONS, ConsentSchema, type Consent } from "@kuadrai/shared";
 import { leerCabeza, registrarEnTransaccion } from "@/lib/audit/registrar";
 import { firestoreAdmin } from "@/lib/firebase/admin";
@@ -124,6 +124,14 @@ export interface ResultadoRevocacion {
   consentimientosRevocados: number;
   documentosBorrados: number;
   obligacionesBorradas: number;
+  /** T-46: boletas (`receipts`) creadas por la sincronización de la demo (ids `mock-rcpt-…`). */
+  boletasBorradas: number;
+  /**
+   * T-46 (M-1): boletas de la demo que NO se borran porque ya respaldan algo:
+   * tienen acuerdo o cruce, o las usa un pago preparado (y por ende un payout).
+   * Borrarlas dejaría un pago sin su respaldo tributario.
+   */
+  boletasConservadas: number;
 }
 
 /** Ids del dueño en `coleccion` que empiezan con `prefijo` (y, si se pide, con ese `origen`). */
@@ -151,11 +159,37 @@ export async function hayImportados(uid: string, origen: OrigenSii): Promise<boo
   if (docs.docs.some((d) => d.id.startsWith(prefijo.documentos))) return true;
   if (origen !== "mock") return false;
   const obl = await firestoreAdmin().collection(COLLECTIONS.obligations).where("ownerUid", "==", uid).select("ownerUid").limit(500).get();
-  return obl.docs.some((d) => d.id.startsWith(prefijo.obligaciones));
+  if (obl.docs.some((d) => d.id.startsWith(prefijo.obligaciones))) return true;
+  // T-46: boletas creadas por la demo (`mock-rcpt-…`).
+  const bol = await firestoreAdmin().collection(COLLECTIONS.receipts).where("ownerUid", "==", uid).where("origen", "==", origen).select("ownerUid").limit(500).get();
+  return bol.docs.some((d) => d.id.startsWith(`${origen}-rcpt-`));
+}
+
+/**
+ * Ids de boletas que referencia algún pago preparado del usuario. Si la lectura
+ * no cabe en el límite, falla cerrado: se conservan todas las de la demo.
+ */
+async function boletasUsadasEnPagos(uid: string): Promise<{ has(id: string): boolean }> {
+  const LIMITE = 1000;
+  const snap = await firestoreAdmin().collection(COLLECTIONS.preparedPayments).where("ownerUid", "==", uid).select("receiptId").limit(LIMITE).get();
+  if (snap.size >= LIMITE) return { has: () => true };
+  const ids = new Set<string>();
+  for (const d of snap.docs) {
+    const r = d.get("receiptId");
+    if (typeof r === "string" && r) ids.add(r);
+  }
+  return ids;
 }
 
 /** Borra en lotes de ≤ 400 por transacción, revalidando dueño (y origen) dentro de cada una. */
-async function borrarEnLotes(coleccion: string, uid: string, ids: readonly string[], origen?: OrigenSii): Promise<number> {
+async function borrarEnLotes(
+  coleccion: string,
+  uid: string,
+  ids: readonly string[],
+  origen?: OrigenSii,
+  conservar?: (s: DocumentSnapshot) => boolean,
+  alConservar?: () => void,
+): Promise<number> {
   const db = firestoreAdmin();
   let borrados = 0;
   for (const lote of enLotes(ids)) {
@@ -166,6 +200,10 @@ async function borrarEnLotes(coleccion: string, uid: string, ids: readonly strin
       snaps.forEach((s, i) => {
         if (!s.exists || s.get("ownerUid") !== uid) return;
         if (origen && s.get("origen") !== origen) return;
+        if (conservar?.(s)) {
+          alConservar?.();
+          return;
+        }
         tx.delete(refs[i]!);
         n += 1;
       });
@@ -211,6 +249,24 @@ export async function revocarYBorrar(uid: string, origen: OrigenSii): Promise<Re
   // El RCV no trae obligaciones; la demo sí (ids `mock-obl-…`).
   const obligacionesBorradas =
     origen === "mock" ? await borrarEnLotes(COLLECTIONS.obligations, uid, await idsImportados(COLLECTIONS.obligations, uid, prefijo.obligaciones)) : 0;
+  // T-46: solo la demo crea boletas; nunca se tocan las del seed ni las manuales (otro prefijo u origen).
+  // M-1: se conservan las que ya respaldan un acuerdo, un cruce o un pago preparado
+  // (cualquier estado: también uno pagado necesita su boleta como rastro).
+  let boletasConservadas = 0;
+  let boletasBorradas = 0;
+  if (origen === "mock") {
+    const usadas = await boletasUsadasEnPagos(uid);
+    boletasBorradas = await borrarEnLotes(
+      COLLECTIONS.receipts,
+      uid,
+      await idsImportados(COLLECTIONS.receipts, uid, `${origen}-rcpt-`, origen),
+      origen,
+      (s) => usadas.has(s.id) || s.get("agreementId") != null || s.get("cruce") != null,
+      () => {
+        boletasConservadas += 1;
+      },
+    );
+  }
 
   await db.runTransaction(async (tx) => {
     const cabeza = await leerCabeza(tx, uid);
@@ -222,10 +278,10 @@ export async function revocarYBorrar(uid: string, origen: OrigenSii): Promise<Re
         accion: "consentimiento.revocar",
         recurso: { coleccion: COLLECTIONS.taxDocuments, id: `sii-${origen}` },
         resultado: "ok",
-        motivo: `origen=${origen} documentos_borrados=${documentosBorrados} obligaciones_borradas=${obligacionesBorradas}`,
+        motivo: `origen=${origen} documentos_borrados=${documentosBorrados} obligaciones_borradas=${obligacionesBorradas}${boletasBorradas > 0 ? ` boletas_borradas=${boletasBorradas}` : ""}${boletasConservadas > 0 ? ` boletas_conservadas=${boletasConservadas}` : ""}`,
       },
       cabeza,
     );
   });
-  return { consentimientosRevocados, documentosBorrados, obligacionesBorradas };
+  return { consentimientosRevocados, documentosBorrados, obligacionesBorradas, boletasBorradas, boletasConservadas };
 }

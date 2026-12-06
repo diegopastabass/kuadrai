@@ -14,6 +14,7 @@ import {
   type ObligacionSii,
   type SiiConnector,
 } from "@kuadrai/shared";
+import { rutEmisorNormalizado, type BoletaHonorariosSii, type ContribuyenteSii, type FuenteBoletasHonorarios } from "./boletas-honorarios";
 import { mulberry32, semillaDe, type Prng } from "./prng";
 import { fechaEnSantiago } from "./fechas";
 
@@ -396,7 +397,7 @@ function esperarPorDefecto(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export class MockSiiAdapter implements SiiConnector {
+export class MockSiiAdapter implements SiiConnector, FuenteBoletasHonorarios {
   readonly nombre = "mock" as const;
   private readonly opciones: OpcionesMockSii;
 
@@ -435,6 +436,39 @@ export class MockSiiAdapter implements SiiConnector {
       }
     }
     return docs.sort((a, b) => (a.fechaEmision === b.fechaEmision ? a.folio.localeCompare(b.folio) : b.fechaEmision.localeCompare(a.fechaEmision)));
+  }
+
+  /**
+   * BHE emitidas por el contribuyente (T-46), con el RUT del emisor aparte. En la
+   * demo el emisor de una BHE emitida es el propio contribuyente con que se
+   * consulta (como en el SII real, quien inició sesión). Si su RUT no se conoce o
+   * no pasa el módulo 11, va `rutEmisor: null` y `emisorVerificado: false`.
+   * Mismos documentos (y mismo orden) que `listarDocumentos`; las anuladas no van.
+   */
+  async listarBoletasEmitidas(consulta: ConsultaSii, contribuyente: ContribuyenteSii): Promise<BoletaHonorariosSii[]> {
+    const c = ConsultaSiiSchema.parse(consulta);
+    await this.simularRed();
+    const hoy = this.hoy();
+    const hasta = c.hasta < hoy ? c.hasta : hoy;
+    const perfil = this.perfil(c.uid);
+    const rutEmisor = rutEmisorNormalizado(contribuyente.rut);
+    const out: BoletaHonorariosSii[] = [];
+    for (const periodo of mesesEntre(c.desde, hasta)) {
+      for (const { doc, retencion } of generarMes(c.uid, periodo, perfil)) {
+        if (doc.tipo.clase !== "honorarios" || doc.tipo.codigo !== "BHE" || doc.direccion !== "emitido") continue;
+        if (doc.estadoPago === "anulado" || doc.fechaEmision < c.desde || doc.fechaEmision > hasta) continue;
+        out.push({
+          documento: DocumentoSiiSchema.parse(doc),
+          rutEmisor,
+          emisorVerificado: rutEmisor !== null,
+          // Sin retención del cliente, la persona paga PPM (bolsa de impuestos).
+          conRetencion: retencion?.clase !== "ppm",
+        });
+      }
+    }
+    return out.sort((a, b) =>
+      a.documento.fechaEmision === b.documento.fechaEmision ? a.documento.folio.localeCompare(b.documento.folio) : b.documento.fechaEmision.localeCompare(a.documento.fechaEmision),
+    );
   }
 
   async listarObligaciones(consulta: ConsultaSii): Promise<ObligacionSii[]> {

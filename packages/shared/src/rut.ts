@@ -27,5 +27,7 @@ export function esRutValido(input: string): boolean {
   const rut = normalizarRut(input);
   if (!rut) return false;
   const [cuerpo, dv] = rut.split("-") as [string, string];
+  // "0-0" pasa el módulo 11 pero no es un RUT (T-46): el cuerpo debe ser positivo.
+  if (Number(cuerpo) <= 0) return false;
   return calcularDv(Number(cuerpo)) === dv;
 }
