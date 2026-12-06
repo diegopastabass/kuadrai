@@ -72,6 +72,7 @@
 | 2026-12-06 | T-57 | fe4814b | Smoke E2E con Playwright (Edge del sistema, sin descargar navegadores), apuntable con `BASE_URL`: salud, login, Inicio, crear cobro, "Simular pago", conciliación y logout; `pnpm e2e` fuera de verify y CI; `docs/e2e.md` y capturas T-57 | 4/4 en verde contra emuladores |
 | 2026-12-06 | T-58 | 930afc4 | Datos del comprobante de pago imprimible (`cobros/comprobante*.ts`): solo cobros propios con pago firme; wallet solo si motivo y payout success coinciden; avisa que no es boleta ni factura y marca SIMULADO en demo; contrato en `docs/comprobante-frontend.md` (página: carril D) | payments-risk BLOQUEA ×2 (pago en disputa, rótulo wallet, pago doble) → OK |
 | 2026-12-06 | T-59 | 3d1d4e4 | Rendimiento de Inicio: `inicio/lecturas.ts` con count/select/tope, sin índices nuevos; ~2.212 → ~105 lecturas por render en una cuenta grande; pagos "preparados" con el criterio de /pagos; flags `parcial` para "200+" | auditor OK (pagos ya pagados por link contaban → corregido); E2E local verde |
+| 2026-12-06 | T-60 | 883721d | Endurecimiento: `claveRegla` de expenseRules = HMAC con pepper de blind index sobre uid + glosa (v2; reglas v1 de demo se ignoran); payout `provider` (payku|mock) junto al identificador y reconsulta que falla cerrado si no calza (legados `mockpo_` por prefijo); comentarios de crypto al día (EnvKeyWrapper); test sin vars sin uso | security-auditor OK, payments-risk OK (sugerencias aplicadas); verify verde |
 
 ## Estado de la Fase 0
 
