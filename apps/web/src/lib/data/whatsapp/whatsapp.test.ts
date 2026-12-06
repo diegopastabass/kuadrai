@@ -39,6 +39,7 @@ const { MENSAJE_CODIGO_SOLICITADO } = await import("./tipos");
 const { detectarFraudeWhatsApp, redactarDatosBancarios } = await import("./fraude");
 const { normalizarCelularChile, indiceTelefono, enmascararTelefono } = await import("./telefono");
 const { obtenerSealer, pepperBlindIndex } = await import("@/lib/crypto/sealer");
+const { buscarDatosSensibles } = await import("@/test/datos-sensibles");
 
 const CAMI = "u-cami";
 const OTRA = "u-otra";
@@ -473,6 +474,12 @@ describe("simulador y privacidad", () => {
     }
     const textoLogs = JSON.stringify(errores.mock.calls);
     for (const prohibido of [TEL, "7777", "tortas", "Ana", codigo]) expect(textoLogs, prohibido).not.toContain(prohibido);
+    // T-48: buscador genérico (teléfonos, RUT, correos, firmas, tokens) sobre auditoría, logs y alertas.
+    expect(
+      buscarDatosSensibles([eventos, errores.mock.calls, h.fs.docs(COLLECTIONS.alerts), await acciones.estadoVinculacion()], {
+        literales: [TEL, codigo, "98765432"],
+      }),
+    ).toEqual([]);
     // Ningún documento guarda el teléfono en claro.
     const todo = JSON.stringify(Object.fromEntries(Object.values(COLLECTIONS).map((c) => [c, h.fs.docs(c)])));
     expect(todo).not.toContain(TEL);

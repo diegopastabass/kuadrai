@@ -51,6 +51,7 @@ const { registrarCuentaCobro, revocarCuentaCobro } = await import("@/lib/data/cu
 const { ESTADO_INICIAL_CUENTA_COBRO } = await import("@/lib/data/cuenta-cobro/esquemas");
 const { firmarMandatoDeSesion } = await import("@/lib/data/mandatos/firma");
 const { pepperBlindIndex, pepperTokens } = await import("@/lib/crypto/sealer");
+const { buscarDatosSensibles, llamadasDeConsola } = await import("@/test/datos-sensibles");
 
 const PYME = "u-rodrigo";
 const OTRA = "u-otra-pyme";
@@ -482,6 +483,12 @@ describe("confirmarPagoWallet", () => {
     ]);
     expect(eventos().some((e) => e.accion === "payout.estado" && e.motivo?.startsWith("de=reservado;a=pending"))).toBe(true);
     sinDatosSensibles([r, payout()], [resumen.firma, resumen.firma.split(".")[2]!]);
+    // T-48: buscador genérico (RUT, correos, teléfonos, JWS, Bearer…) sobre auditoría, logs y respuestas.
+    expect(
+      buscarDatosSensibles([Object.values(h.fs.docs(COLLECTIONS.audit)), llamadasDeConsola(logs), r, payout(), await vistaPagoWallet(PP)], {
+        literales: [NUMERO, NOMBRE_TITULAR, RUT_DIEGO, resumen.firma],
+      }),
+    ).toEqual([]);
     expect(cadenaOk()).toBe(true);
     expect(h.refresh).toHaveBeenCalled();
   });
@@ -736,5 +743,193 @@ describe("T-44d: entradas, rate limit de firmas inválidas y pagos con payout aj
     expect(pantalla.pagos[0]!.puedePagarConWallet).toBeUndefined();
     expect(pantalla.pagos[0]!.estadoWallet).toBeUndefined();
     expect(pantalla.pagos[0]!.aviso).toMatch(/no está disponible/);
+  });
+});
+
+// ======================================================================= T-48: bordes de montos, topes y fechas
+
+describe("T-48: bordes exactos de los topes y del día de Santiago", () => {
+  /** Payout de la misma pyme, creado en `creadoEn`, en `estado` y por `monto` (sin pasar por el esquema). */
+  const sembrarPayout = (id: string, estado: string, monto: unknown, creadoEn: unknown = Date.now()) =>
+    h.fs.sembrar(COLLECTIONS.payouts, id, { id, ownerUid: PYME, creadoEn, actualizadoEn: creadoEn, estado, monto, payoutAccountId: "pa-otra" });
+
+  it("tope diario: $1.000.000 exactos pasan, $1.000.001 no; incierto y reservado cuentan, fallido no", async () => {
+    await escenario(); // pago de $2.000
+    sembrarPayout("pp-inc", "incierto", 500_000);
+    sembrarPayout("pp-res", "reservado", 497_000);
+    sembrarPayout("pp-fal", "fallido", 999_000);
+    sembrarPayout("pp-proc", "processing", 1_000);
+    // 500.000 + 497.000 + 1.000 + 2.000 = 1.000.000: justo en el tope.
+    expect((await prepararPagoWallet(PP)).ok).toBe(true);
+    sembrarPayout("pp-uno", "pending", 1);
+    expect(await prepararPagoWallet(PP)).toMatchObject({ ok: false, codigo: "tope_diario" });
+    expect(deWallet().at(-1)!.motivo).toBe("tope_diario");
+  });
+
+  it.each<[string, unknown, unknown]>([
+    ["monto negativo", -999_000, undefined],
+    ["monto cero", 0, undefined],
+    ["monto decimal", 1.5, undefined],
+    ["monto como texto numérico", "1", undefined],
+    ["monto Infinity", Number.POSITIVE_INFINITY, undefined],
+    ["creadoEn NaN", 1, Number.NaN],
+    ["creadoEn Infinity", 1, Number.POSITIVE_INFINITY],
+    ["creadoEn decimal", 1, 1.5],
+  ])("tope diario: un payout con %s no resta ni rompe: falla cerrado como ilegible", async (_n, monto, creadoEn) => {
+    await escenario();
+    sembrarPayout("pp-casi", "incierto", 999_000);
+    sembrarPayout("pp-raro", "pending", monto, creadoEn ?? Date.now());
+    // Un monto negativo "devolvería" cupo: 999.000 − 999.000 + 2.000 pasaría el tope.
+    expect(await prepararPagoWallet(PP)).toMatchObject({ ok: false, codigo: "tope_diario" });
+    expect(deWallet().at(-1)!.motivo).toBe("tope_diario_sin_lectura");
+  });
+
+  it("tope diario en el cambio de día de Santiago (verano, UTC−3): 23:59:59.999 es ayer, 00:00 es hoy", async () => {
+    await escenario();
+    // 2026-12-06 00:00:00 en Santiago (horario de verano) = 03:00:00Z.
+    const medianoche = Date.parse("2026-12-06T03:00:00.000Z");
+    vi.setSystemTime(medianoche + 60_000);
+    h.sesion = sesionReciente(PYME);
+    sembrarPayout("pp-ayer", "success", 999_000, medianoche - 1);
+    // Con la fecha en UTC (2026-12-06 para los dos) este payout contaría y lo rechazaría.
+    expect((await prepararPagoWallet(PP)).ok).toBe(true);
+    sembrarPayout("pp-hoy", "pending", 999_000, medianoche);
+    expect(await prepararPagoWallet(PP)).toMatchObject({ ok: false, codigo: "tope_diario" });
+  });
+
+  it("tope diario en invierno (UTC−4): 2026-07-01 00:00 Santiago = 04:00Z", async () => {
+    // Mismo cálculo con el otro desfase: lo que cuenta es la fecha civil de Santiago.
+    const { hoySantiago } = await import("@/lib/data/finanzas-abiertas/vigencia");
+    expect(hoySantiago(new Date(Date.parse("2026-07-01T03:59:59.999Z")))).toBe("2026-06-30");
+    expect(hoySantiago(new Date(Date.parse("2026-07-01T04:00:00.000Z")))).toBe("2026-07-01");
+    // Día del cambio de hora (primer domingo de septiembre de 2026: 00:00 → 01:00).
+    expect(hoySantiago(new Date(Date.parse("2026-09-06T03:59:59.999Z")))).toBe("2026-09-05");
+    expect(hoySantiago(new Date(Date.parse("2026-09-06T04:00:00.000Z")))).toBe("2026-09-06");
+  });
+
+  it("cuenta nueva: activadaEn exactamente hace 24 h pasa; 1 ms menos o en el futuro, espera", async () => {
+    const cuenta = await escenario();
+    parchar(COLLECTIONS.payoutAccounts, cuenta.id, { activadaEn: Date.now() - ESPERA_CUENTA_NUEVA_MS + 1 });
+    expect(await prepararPagoWallet(PP)).toMatchObject({ ok: false, codigo: "cuenta_en_espera" });
+    parchar(COLLECTIONS.payoutAccounts, cuenta.id, { activadaEn: Date.now() + 60_000 });
+    expect(await prepararPagoWallet(PP)).toMatchObject({ ok: false, codigo: "cuenta_en_espera" });
+    parchar(COLLECTIONS.payoutAccounts, cuenta.id, { activadaEn: Date.now() - ESPERA_CUENTA_NUEVA_MS });
+    expect(await prepararPagoWallet(PP)).toMatchObject({ ok: true, resumen: { cuentaNueva: true } });
+  });
+
+  it.each([
+    [100_000, true],
+    [100_001, false],
+  ])("primer payout a la cuenta: $%i → %s", async (monto, pasa) => {
+    await escenario({ monto, activadaHaceMs: 10 * DIA });
+    const r = await prepararPagoWallet(PP);
+    if (pasa) expect(r).toMatchObject({ ok: true, resumen: { monto, cuentaNueva: true } });
+    else expect(r).toMatchObject({ ok: false, codigo: "tope_operacion", mensaje: "Es el primer pago a esta cuenta: por seguridad, el máximo es $100.000." });
+  });
+
+  it("tope por operación: $300.000 exactos pasan (con un success previo); $300.001 no, ni con segunda aprobación", async () => {
+    await escenario({ monto: 300_000, activadaHaceMs: 10 * DIA });
+    h.fs.sembrar(COLLECTIONS.payouts, "pp-viejo", { ...doc("pp-viejo", PYME, -20), estado: "success", monto: 1000, payoutAccountId: cuentaActiva().id });
+    expect(await prepararPagoWallet(PP)).toMatchObject({ ok: true, resumen: { monto: 300_000 } });
+
+    // 300.001: el evaluador pide segunda aprobación; se fuerza "aprobada" para llegar al tope.
+    for (const [col, id, cambios] of [
+      [COLLECTIONS.charges, "chg-1", { monto: 300_001 }],
+      [COLLECTIONS.receipts, "rcpt-1", { liquido: 300_001, retencion: 0, bruto: 300_001 }],
+    ] as const) parchar(col, id, cambios);
+    parchar(COLLECTIONS.preparedPayments, PP, {
+      monto: 300_001,
+      verificaciones: { ...pago().verificaciones, segundaAprobacion: "aprobada" },
+      receiptActualizadoEn: h.fs.leer(COLLECTIONS.receipts, "rcpt-1")!.actualizadoEn,
+      actualizadoEn: Date.now(),
+    });
+    parchar(COLLECTIONS.mandates, "mdt-1", { usadoTotal: 300_001 });
+    expect(await prepararPagoWallet(PP)).toMatchObject({ ok: false, codigo: "tope_operacion" });
+    expect(deWallet().at(-1)!.motivo).toBe("tope_operacion");
+  });
+});
+
+describe("T-48: concurrencia con el webhook, la revocación y las reconsultas", () => {
+  /** Proveedor mock cuyo POST ejecuta `durante` justo después de que Payku acepta y antes de volver. */
+  function proveedorConEfecto(durante: (identificador: string) => Promise<unknown>) {
+    const p = new MockPayoutAdapter(crearAlmacenPayoutMock());
+    const original = p.crearPayout.bind(p);
+    vi.spyOn(p, "crearPayout").mockImplementation(async (entrada) => {
+      const creado = await original(entrada);
+      await durante(creado.identificadorPayout);
+      return creado;
+    });
+    vi.spyOn(p, "consultarPayout");
+    h.proveedor = p;
+    return p;
+  }
+
+  it("webhook que llega ANTES de que el payout pase a pending: manda la reconsulta y la escritura tardía de pending no lo pisa", async () => {
+    await escenario(); // $2.000: el mock lo aprueba en la primera consulta
+    const { procesarNotificacionPayout } = await import("@/lib/data/payouts/estados");
+    const p = proveedorConEfecto(async (id) => {
+      expect(payout()!.estado).toBe("reservado");
+      const r = await procesarNotificacionPayout(PP, id, { proveedor: h.proveedor! });
+      expect(r).toMatchObject({ tipo: "procesado", resultado: { resultado: "aplicado", desde: "reservado", estado: "success" } });
+    });
+    const resumen = await preparar();
+    const r = await confirmarPagoWallet(resumen.firma);
+    // La respuesta refleja lo que dijo Payku, no un "pending" inventado.
+    expect(r).toMatchObject({ ok: true, payoutId: PP, estado: "success" });
+    expect(payout()).toMatchObject({ estado: "success", identificadorPayout: "mockpo_pp-chg-1" });
+    expect(pago().estado).toBe("pagado_por_usuario");
+    expect(h.fs.leer(COLLECTIONS.charges, "chg-1")!.estado).toBe("pagado");
+    expect(p.crearPayout).toHaveBeenCalledTimes(1);
+    // El intento tardío de pending queda auditado como transición inválida, sin efectos.
+    expect(eventos().some((e) => e.accion === "payout.estado" && e.resultado === "rechazado" && e.motivo?.startsWith("transicion_invalida;de=success;a=pending"))).toBe(true);
+    // Ninguna alerta de pago doble: el pago estaba listo y el cobro por pagar.
+    expect(Object.values(h.fs.docs(COLLECTIONS.alerts))).toEqual([]);
+    expect(cadenaOk()).toBe(true);
+  });
+
+  it("revocar el mandato mientras el POST está en vuelo: el pago no se bloquea (la plata pudo salir) y el success posterior no se lee como pago doble", async () => {
+    await escenario({ monto: 4000 }); // processing en la 1.ª consulta, success en la 2.ª
+    const { revocarMandato } = await import("@/lib/data/mandatos/acciones");
+    proveedorConEfecto(async () => {
+      const r = await revocarMandato({ mandatoId: "mdt-1" });
+      expect(r).toMatchObject({ estado: "ok", mensaje: expect.stringMatching(/ya se está pagando con wallet/) });
+    });
+    const usadoAntes = h.fs.leer(COLLECTIONS.mandates, "mdt-1")!.usadoTotal as number;
+    const resumen = await preparar();
+    expect(await confirmarPagoWallet(resumen.firma)).toMatchObject({ ok: true, estado: "pending" });
+    expect(h.fs.leer(COLLECTIONS.mandates, "mdt-1")!.estado).toBe("revocado");
+    expect(pago().estado).toBe("listo");
+
+    for (const esperado of ["processing", "success"] as const) {
+      vi.setSystemTime(Date.now() + 6_000);
+      expect(await reconsultarPagoWallet(PP)).toMatchObject({ ok: true, vista: { estado: esperado } });
+    }
+    expect(pago().estado).toBe("pagado_por_usuario");
+    // La reserva del mandato no se liberó (la plata salió) ni se cobró dos veces.
+    expect(h.fs.leer(COLLECTIONS.mandates, "mdt-1")!.usadoTotal).toBe(usadoAntes);
+    expect(Object.values(h.fs.docs(COLLECTIONS.alerts))).toEqual([]);
+  });
+
+  it("revocar el mandato entre preparar y confirmar: la firma ya no sirve y no se llama a Payku", async () => {
+    await escenario();
+    const resumen = await preparar();
+    const { revocarMandato } = await import("@/lib/data/mandatos/acciones");
+    expect(await revocarMandato({ mandatoId: "mdt-1" })).toMatchObject({ estado: "ok" });
+    expect(await confirmarPagoWallet(resumen.firma)).toMatchObject({ ok: false, codigo: "pago_no_disponible" });
+    expect((h.proveedor as MockPayoutAdapter).crearPayout).not.toHaveBeenCalled();
+    expect(payout()).toBeUndefined();
+  });
+
+  it("IDOR: otra pyme no puede ver, reconsultar ni preparar un pago ajeno, y la respuesta es la misma que si no existiera", async () => {
+    await escenario();
+    const resumen = await preparar();
+    expect(await confirmarPagoWallet(resumen.firma)).toMatchObject({ ok: true });
+    h.sesion = sesionReciente(OTRA);
+    const inexistente = await reconsultarPagoWallet("pp-no-existe");
+    expect(await reconsultarPagoWallet(PP)).toEqual(inexistente);
+    expect(await vistaPagoWallet(PP)).toBeNull();
+    expect(await prepararPagoWallet(PP)).toEqual(await prepararPagoWallet("pp-no-existe"));
+    // La firma de la pyme dueña tampoco sirve con la sesión de otra (uid ligado).
+    expect(await confirmarPagoWallet(resumen.firma)).toMatchObject({ ok: false, codigo: "firma_vencida" });
   });
 });

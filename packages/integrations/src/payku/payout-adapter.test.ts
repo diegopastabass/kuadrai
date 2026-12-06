@@ -291,3 +291,57 @@ describe("consultarPayout", () => {
     expect(await errorDe(crear(f, { timeoutMs: 20 }).consultarPayout("po123"))).toBeInstanceOf(PayoutIncierto);
   });
 });
+
+describe("T-48: respuestas raras de Payku", () => {
+  // Un 4xx que igual dice `status: success` con identificador es contradictorio: la
+  // plata pudo salir. Tratarlo como rechazo dejaría el payout `fallido`, volvería el
+  // link de Payku y la pyme podría pagar dos veces. Debe quedar incierto.
+  it.each([400, 401, 403, 422, 429])("HTTP %i con status success e identificador → PayoutIncierto (nunca rechazo)", async (http) => {
+    const f = vi.fn<typeof fetch>(async () => respuesta({ status: "success", identifier_payout: "po123" }, http));
+    const e = await errorDe(crear(f).crearPayout(ENTRADA));
+    expect(e).toBeInstanceOf(PayoutIncierto);
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  it("un 4xx sin señales de éxito sigue siendo rechazo (no salió plata)", async () => {
+    for (const cuerpo of [{ status: "failed" }, { message: "Unauthorized" }, "<html>403</html>", '{"status":"succ']) {
+      const f = vi.fn<typeof fetch>(async () => respuesta(cuerpo, 403));
+      const e = await errorDe(crear(f).crearPayout(ENTRADA));
+      expect(e).not.toBeInstanceOf(PayoutIncierto);
+      expect(e.codigo).toBe("rechazado_por_proveedor");
+    }
+  });
+
+  it.each([
+    ["JSON truncado con 200", '{"status":"success","identifier_payout":"po1'],
+    ["cuerpo vacío con 200", ""],
+    ["arreglo", JSON.stringify([{ status: "success", identifier_payout: "po1" }])],
+    ["identificador objeto", JSON.stringify({ status: "success", identifier_payout: { id: "po1" } })],
+    ["identificador decimal", JSON.stringify({ status: "success", identifier_payout: 12.5 })],
+  ])("crear: %s → PayoutIncierto", async (_n, cuerpo) => {
+    const f = vi.fn<typeof fetch>(async () => respuesta(cuerpo, 200));
+    expect(await errorDe(crear(f).crearPayout(ENTRADA))).toBeInstanceOf(PayoutIncierto);
+  });
+
+  it.each([
+    ["JSON truncado", '{"status":"success","identifier_payout":"po123"', "respuesta_invalida"],
+    ["sin status", JSON.stringify({ identifier_payout: "po123" }), "respuesta_invalida"],
+    ["status en mayúsculas", JSON.stringify({ status: "SUCCESS", identifier_payout: "po123" }), "respuesta_invalida"],
+    ["amount con separador de miles", JSON.stringify({ status: "success", amount: "2.000" }), "respuesta_invalida"],
+    ["amount negativo", JSON.stringify({ status: "success", amount: -2000 }), "respuesta_invalida"],
+    ["amount cero", JSON.stringify({ status: "success", amount: 0 }), "respuesta_invalida"],
+    ["amount NaN como texto", JSON.stringify({ status: "success", amount: "NaN" }), "respuesta_invalida"],
+    ["amount enorme", JSON.stringify({ status: "success", amount: 2 ** 60 }), "respuesta_invalida"],
+    ["amount con exponente", JSON.stringify({ status: "success", amount: "2e3" }), "respuesta_invalida"],
+    ["order objeto", JSON.stringify({ status: "success", order: { id: "pp-chg_1" } }), "respuesta_invalida"],
+    ["moneda vacía", JSON.stringify({ status: "success", currency: "" }), "respuesta_invalida"],
+  ])("consultar: %s → %s (nunca success)", async (_n, cuerpo, codigo) => {
+    const f = vi.fn<typeof fetch>(async () => respuesta(cuerpo, 200));
+    expect((await errorDe(crear(f).consultarPayout("po123"))).codigo).toBe(codigo);
+  });
+
+  it("consultar: amount como texto entero se lee como entero CLP", async () => {
+    const f = vi.fn<typeof fetch>(async () => respuesta({ status: "processing", amount: "2000", currency: "clp", order: 77 }));
+    expect(await crear(f).consultarPayout("po123")).toMatchObject({ estado: "processing", monto: 2000, order: "77" });
+  });
+});

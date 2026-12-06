@@ -17,6 +17,40 @@ import { SENALES_WA } from "./tipos";
 
 const sinTildes = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
+const DIGITO_DECIMAL = /\p{Nd}/u;
+
+/** Valor (0–9) de un dígito decimal Unicode: Unicode los codifica en tramos contiguos de 10, del 0 al 9. */
+function valorDigito(cp: number): number {
+  let inicio = cp;
+  // Tramos vecinos (p. ej. los dígitos matemáticos, 5 tramos seguidos) también son múltiplos de 10.
+  for (let i = 0; i < 100 && DIGITO_DECIMAL.test(String.fromCodePoint(inicio - 1)); i++) inicio--;
+  return (cp - inicio) % 10;
+}
+
+/**
+ * T-48: el texto es dato no confiable. Antes de detectar o redactar se quitan los
+ * caracteres de formato invisibles (`\p{Cf}`: U+200B, U+200D, U+2060, U+00AD,
+ * U+200E, U+FEFF…) y todo dígito decimal Unicode (ancho completo, arábigo,
+ * devanagari, matemático…) pasa a su dígito ASCII. Si no, “１２３…” o
+ * “1\u200b2\u200b3…” esquivan las señales y la redacción.
+ */
+export function normalizarDigitosEInvisibles(texto: string): string {
+  return (
+    texto
+      .replace(/\p{Cf}/gu, "")
+      .replace(RELLENOS_INVISIBLES, "")
+      .replace(/\p{Nd}/gu, (d) => (d >= "0" && d <= "9" ? d : String(valorDigito(d.codePointAt(0)!))))
+      // Marcas combinantes tras un dígito o separador (U+034F, U+FE0F, U+20E3…) no cortan la secuencia.
+      .replace(/(?<=[\d.\s-])\p{M}+/gu, "")
+  );
+}
+
+/** Rellenos Hangul y Braille en blanco: son letras o símbolos (no `Cf`), pero se ven vacíos. */
+const RELLENOS_INVISIBLES = /[\u115F\u1160\u3164\uFFA0\u2800]/gu;
+
+/** Monto con forma plausible: "$1.200.000", "$ 15000" (hasta 9 dígitos, sin decimales largos). */
+const RE_MONTO = /\$\s?(?:\d{1,3}(?:\.\d{3}){1,2}|\d{1,9})(?![\d.,]*\d)/g;
+
 const RE_URGENCIA =
   /\b(?:urgente\w*|urgencia|ahora ya|ya mismo|ahora mismo|de inmediato|inmediat\w*|ultimo aviso|hoy mismo|lo antes posible|cuanto antes|apurate|apurese|rapidito|sin falta|se vence hoy)\b/;
 const RE_CAMBIO_CUENTA =
@@ -36,14 +70,20 @@ export interface ResultadoFraude {
 
 export function detectarFraudeWhatsApp(entrada: { texto?: string | undefined; adjunto?: "imagen" | "documento" | undefined }): ResultadoFraude {
   const senales = new Set<SenalWa>();
-  const t = typeof entrada.texto === "string" ? sinTildes(entrada.texto.slice(0, 4096)).replace(/\s+/g, " ") : "";
-  // Para dígitos: se quitan espacios y guiones entre números ("1234 5678" o "12-345-678").
-  // Los montos con "$" ("$1.200.000") no cuentan como número de cuenta.
-  const compacto = t.replace(/\$\s?\d[\d.]*/g, " ").replace(/(?<=\d)[\s.-]+(?=\d)/g, "");
-  if (RE_URGENCIA.test(t)) senales.add("urgencia");
-  if (RE_CAMBIO_CUENTA.test(t)) senales.add("cambio_cuenta");
-  if (RE_DATOS_BANCARIOS.test(t) || RE_RUT.test(t) || RE_DIGITOS_LARGOS.test(compacto)) senales.add("datos_bancarios");
-  if (entrada.adjunto !== undefined || RE_COMPROBANTE.test(t)) senales.add("comprobante");
+  const base = typeof entrada.texto === "string" ? normalizarDigitosEInvisibles(entrada.texto.slice(0, 4096)) : "";
+  // Se revisa el texto tal cual (sin invisibles) y su forma NFKC (letras de ancho completo,
+  // ligaduras…): una señal en cualquiera de las dos cuenta. La forma tal cual conserva "nº".
+  for (const variante of new Set([base, base.normalize("NFKC")])) {
+    const t = sinTildes(variante).replace(/\s+/g, " ");
+    // Para dígitos: se quitan espacios y guiones entre números ("1234 5678" o "12-345-678").
+    // Los montos con "$" ("$1.200.000") no cuentan como número de cuenta.
+    const compacto = t.replace(RE_MONTO, " ").replace(/(?<=\d)[\s.-]+(?=\d)/g, "");
+    if (RE_URGENCIA.test(t)) senales.add("urgencia");
+    if (RE_CAMBIO_CUENTA.test(t)) senales.add("cambio_cuenta");
+    if (RE_DATOS_BANCARIOS.test(t) || RE_RUT.test(t) || RE_DIGITOS_LARGOS.test(compacto)) senales.add("datos_bancarios");
+    if (RE_COMPROBANTE.test(t)) senales.add("comprobante");
+  }
+  if (entrada.adjunto !== undefined) senales.add("comprobante");
   const lista = (["urgencia", "cambio_cuenta", "datos_bancarios", "comprobante"] as const).filter((s) => senales.has(s));
   const alta = senales.has("cambio_cuenta") || (senales.has("datos_bancarios") && senales.has("urgencia")) || lista.length >= 3;
   return { sospechoso: lista.length > 0, senales: lista, severidad: alta ? "alta" : "media" };
@@ -77,7 +117,8 @@ export function redactarDatosBancarios(texto: string): string {
   // Solo se conservan montos con forma plausible ("$1.200.000", "$ 15000"): hasta
   // 9 dígitos, sin decimales largos. "$ 12345678901" o "$1.000,123456789" se tapan.
   const montos: string[] = [];
-  const protegido = texto.replace(/\$\s?(?:\d{1,3}(?:\.\d{3}){1,2}|\d{1,9})(?![\d.,]*\d)/g, (m) => {
+  // T-48: NFKC (dígitos en círculo, superíndices), sin invisibles ni marcas y con dígitos ASCII.
+  const protegido = normalizarDigitosEInvisibles(texto.normalize("NFKC")).replace(RE_MONTO, (m) => {
     montos.push(m);
     return `\u0000${montos.length - 1}\u0000`;
   });

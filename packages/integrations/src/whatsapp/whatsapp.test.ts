@@ -154,3 +154,80 @@ describe("fábrica crearMessagingChannel", () => {
     expect(codigo(() => crearMessagingChannel({ ...ENV_TEST, KUADRAI_WHATSAPP_REAL: "1" }))).toBe("configuracion");
   });
 });
+
+describe("T-48: payloads de Meta raros y firmas con otra forma", () => {
+  const SECRETO = "secreto-ficticio-de-test";
+  const PNI = PHONE_NUMBER_ID_DEMO;
+  const msj = (extra: Record<string, unknown>) => ({ from: TEL, id: `wamid.${Math.random().toString(36).slice(2)}`, timestamp: "1765000000", ...extra });
+  const conMensajes = (messages: unknown, changeExtra: Record<string, unknown> = {}) => ({
+    object: "whatsapp_business_account",
+    entry: [{ id: "0", changes: [{ field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: PNI }, messages }, ...changeExtra }] }],
+  });
+
+  it.each<[string, unknown]>([
+    ["entry vacío", { object: "whatsapp_business_account", entry: [] }],
+    ["entry con basura", { object: "whatsapp_business_account", entry: [null, 1, "x", { changes: "no" }, { changes: [null, { field: "messages" }] }] }],
+    ["sin messages (solo statuses)", { object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: PNI }, statuses: [{ id: "s" }] } }] }] }],
+    ["messages no es arreglo", conMensajes({ 0: msj({ type: "text", text: { body: "hola" } }) })],
+    ["field distinto de messages", conMensajes([msj({ type: "text", text: { body: "hola" } })], { field: "account_update" })],
+    ["sin metadata (otro número)", { object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { messages: [msj({ type: "text", text: { body: "x" } })] } }] }] }],
+    ["texto vacío", conMensajes([msj({ type: "text", text: { body: "" } })])],
+    ["texto no string", conMensajes([msj({ type: "text", text: { body: 123 } })])],
+    ["timestamp numérico", conMensajes([msj({ type: "text", text: { body: "hola" }, timestamp: 1765000000 })])],
+    ["timestamp negativo", conMensajes([msj({ type: "text", text: { body: "hola" }, timestamp: "-1" })])],
+    ["sin id", conMensajes([{ from: TEL, timestamp: "1", type: "text", text: { body: "hola" } }])],
+    ["botón list_reply (no button_reply)", conMensajes([msj({ type: "interactive", interactive: { type: "list_reply", list_reply: { id: "wa1.c.x" } } })])],
+    ["botón sin id", conMensajes([msj({ type: "interactive", interactive: { type: "button_reply", button_reply: { title: "Confirmar" } } })])],
+  ])("%s → ningún mensaje y sin lanzar", (_n, payload) => {
+    const r = normalizarPayloadMeta(payload, PNI);
+    expect(r.ok ? r.mensajes : []).toEqual([]);
+  });
+
+  it("tipos desconocidos (audio, ubicación, sticker, reacción) se conservan sin contenido", () => {
+    const r = normalizarPayloadMeta(conMensajes(["audio", "location", "sticker", "reaction", "nuevo_tipo_2027"].map((type) => msj({ type, [type]: { id: "m", body: "secreto" } }))), PNI);
+    expect(r.ok && r.mensajes).toHaveLength(5);
+    for (const m of r.ok ? r.mensajes : []) expect(Object.keys(m).sort()).toEqual(["desde", "ts", "wamid"]);
+  });
+
+  it("varios mensajes en un cuerpo: se normalizan todos, con tope de 20 sumando entradas y cambios", () => {
+    const veinticinco = Array.from({ length: 25 }, (_, i) => msj({ id: `wamid.${i}`, type: "text", text: { body: `m${i}` } }));
+    const p = conMensajes(veinticinco.slice(0, 15)) as { entry: unknown[] };
+    p.entry.push(...(conMensajes(veinticinco.slice(15)) as { entry: unknown[] }).entry);
+    const r = normalizarPayloadMeta(p, PNI);
+    expect(r.ok && r.mensajes.map((m) => m.wamid)).toEqual(veinticinco.slice(0, 20).map((m) => m.id));
+  });
+
+  it("unicode y emojis: la firma se calcula sobre los bytes UTF-8 y el texto llega intacto", () => {
+    const texto = "véndele 3 tortas 🎂 a la Sra. Añañuca a $12.000 c/u 👍🏽 — ¿ok?";
+    const cuerpo = JSON.stringify(conMensajes([msj({ id: "wamid.U", type: "text", text: { body: texto } })]));
+    const firma = firmarCuerpoWhatsApp(SECRETO, cuerpo);
+    const canal = new MockWhatsAppAdapter({ secreto: SECRETO });
+    return canal.parsearEntrante(cuerpo, firma).then((r) => expect(r).toMatchObject({ ok: true, mensajes: [{ wamid: "wamid.U", texto }] }));
+  });
+
+  it("la misma carga con los emojis escapados como \\uXXXX es OTRO cuerpo: la firma no calza", () => {
+    const cuerpo = JSON.stringify(conMensajes([msj({ id: "wamid.E", type: "text", text: { body: "🎂" } })]));
+    const barra = String.fromCharCode(92);
+    const escapado = cuerpo.replace("🎂", `${barra}ud83c${barra}udf82`);
+    expect(escapado).not.toBe(cuerpo);
+    expect(JSON.parse(escapado)).toEqual(JSON.parse(cuerpo));
+    expect(verificarFirmaWhatsApp(SECRETO, escapado, firmarCuerpoWhatsApp(SECRETO, cuerpo))).toBe(false);
+  });
+
+  it("firma: mayúsculas y espacios alrededor se aceptan; espacios dentro, doble prefijo, otro algoritmo o largo distinto no", () => {
+    const cuerpo = '{"object":"whatsapp_business_account","entry":[]}';
+    const f = firmarCuerpoWhatsApp(SECRETO, cuerpo);
+    const hex = f.slice(7);
+    for (const ok of [f, f.toUpperCase(), `  ${f}\t`, `SHA256=${hex}`, `sha256=${hex.toUpperCase()}`]) expect(verificarFirmaWhatsApp(SECRETO, cuerpo, ok), ok).toBe(true);
+    for (const malo of [`sha256= ${hex}`, `sha256=sha256=${hex}`, `sha1=${hex}`, `sha256=${hex}00`, `sha256=${hex.slice(2)}`, `sha256=${hex},sha256=${hex}`, hex, `sha256=${"g".repeat(64)}`]) {
+      expect(verificarFirmaWhatsApp(SECRETO, cuerpo, malo), malo).toBe(false);
+    }
+  });
+
+  it("JSON con claves __proto__ o constructor no contamina objetos ni lanza", () => {
+    const cuerpo = `{"object":"whatsapp_business_account","__proto__":{"contaminado":1},"entry":[{"changes":[{"field":"messages","value":{"metadata":{"phone_number_id":"${PNI}"},"messages":[{"from":"${TEL}","id":"wamid.P","timestamp":"1","type":"text","text":{"body":"hola","__proto__":{"x":1}}}]}}]}]}`;
+    const r = normalizarPayloadMeta(JSON.parse(cuerpo), PNI);
+    expect(r).toMatchObject({ ok: true, mensajes: [{ wamid: "wamid.P", texto: "hola" }] });
+    expect(({} as Record<string, unknown>).contaminado).toBeUndefined();
+  });
+});

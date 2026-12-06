@@ -276,7 +276,8 @@ export class PaykuPayoutAdapter implements PayoutProvider {
    * `POST /api/wallet/payout`. Devuelve el `identifier_payout` solo si Payku
    * respondió `status: "success"` con un identificador legible. `status: failed`
    * (aunque sea HTTP 200) o un 4xx → `rechazado_por_proveedor` (no salió plata).
-   * Timeout, red, 5xx, 408/409/425 o respuesta ilegible → `PayoutIncierto`.
+   * Timeout, red, 5xx, 408/409/425, un 4xx que dice `status: success` o una
+   * respuesta ilegible → `PayoutIncierto`.
    */
   async crearPayout(input: CrearPayoutInput): Promise<PayoutCreado> {
     const cuerpo = construirCuerpoPayout(input);
@@ -285,6 +286,9 @@ export class PaykuPayoutAdapter implements PayoutProvider {
     if (HTTP_INCIERTOS.has(respuesta.status)) throw new PayoutIncierto();
     const status = esObjeto(json) ? json.status : undefined;
     if (status === "failed") throw new ErrorPayout("rechazado_por_proveedor");
+    // T-48: un 4xx que igual afirma `status: success` es contradictorio y la plata pudo
+    // salir. Rechazarlo dejaría el payout `fallido` y volvería el link (pago doble): incierto.
+    if (respuesta.status >= 400 && respuesta.status < 500 && status === "success") throw new PayoutIncierto();
     if (respuesta.status >= 400 && respuesta.status < 500) throw new ErrorPayout("rechazado_por_proveedor");
     if (!respuesta.ok || !esObjeto(json) || status !== "success") throw new PayoutIncierto();
     const id = json.identifier_payout;

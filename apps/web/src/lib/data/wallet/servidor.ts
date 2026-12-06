@@ -306,7 +306,9 @@ async function evaluarEnTransaccion(tx: Transaction, uid: string, ppId: string, 
     const monto = d.get("monto");
     const creadoEn = d.get("creadoEn");
     if (estado === "fallido") continue;
-    if (typeof monto !== "number" || !Number.isSafeInteger(monto) || typeof creadoEn !== "number") {
+    // T-48: un monto ≤ 0 "devolvería" cupo, y un `creadoEn` NaN/Infinity rompe la fecha (o la
+    // manda a 1970): todo eso es ilegible, no se suma ni se ignora.
+    if (typeof monto !== "number" || !Number.isSafeInteger(monto) || monto <= 0 || typeof creadoEn !== "number" || !Number.isSafeInteger(creadoEn) || creadoEn <= 0) {
       ilegible = true;
       continue;
     }
