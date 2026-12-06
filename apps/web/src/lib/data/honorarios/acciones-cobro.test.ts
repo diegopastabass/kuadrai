@@ -78,11 +78,12 @@ const cobro = (id: string, monto: number, estado: string): Datos => ({
 const LIQUIDO_340 = calcularRetencion(340_000, 1525).liquido;
 const entrada = (receiptId: string, emailPagador = "pagos@austral.demo.kuadrai.test") => ({ agreementId: "agr-1", receiptId, emailPagador });
 
-function sembrar(extra: { receipts?: Record<string, Datos>; charges?: Record<string, Datos>; agreements?: Record<string, Datos> } = {}) {
+function sembrar(extra: { receipts?: Record<string, Datos>; charges?: Record<string, Datos>; agreements?: Record<string, Datos>; rateLimits?: Record<string, Datos> } = {}) {
   h.fs = crearFirestoreMemoria({
     agreements: extra.agreements ?? { "agr-1": acuerdo() },
     receipts: { "rc-calza": boleta("rc-calza", 340_000), ...extra.receipts },
     charges: extra.charges ?? {},
+    rateLimits: extra.rateLimits ?? {},
   });
 }
 
@@ -146,8 +147,8 @@ describe("cobrarBoletaAccion", () => {
     expect(h.crear).not.toHaveBeenCalled();
   });
 
-  it("acuerdo ajeno o cancelado: rechaza", async () => {
-    for (const ag of [acuerdo({ ownerUid: "u-otra", freelancerUid: "u-otra" }), acuerdo({ estado: "cancelado" })]) {
+  it("acuerdo ajeno, cancelado o en borrador: rechaza", async () => {
+    for (const ag of [acuerdo({ ownerUid: "u-otra", freelancerUid: "u-otra" }), acuerdo({ estado: "cancelado" }), acuerdo({ estado: "borrador" })]) {
       sembrar({ agreements: { "agr-1": ag } });
       expect((await cobrarBoletaAccion(INICIAL, entrada("rc-calza"))).estado).toBe("error");
     }
@@ -168,8 +169,36 @@ describe("cobrarBoletaAccion", () => {
     expect(h.crear).not.toHaveBeenCalled();
   });
 
-  it("si el núcleo falla (cupo, proveedor), muestra su mensaje", async () => {
+  it("si el núcleo falla (cupo, proveedor), muestra su mensaje y libera la reserva", async () => {
     h.crear.mockResolvedValue({ ok: false, motivo: "limite", mensaje: "Llegaste al máximo de 20 cobros por hora." });
     expect(await cobrarBoletaAccion(INICIAL, entrada("rc-calza"))).toEqual({ estado: "error", errores: ["Llegaste al máximo de 20 cobros por hora."] });
+    expect(h.fs.leer("rateLimits", "lock-boleta-rc-calza")).toBeUndefined();
+  });
+
+  it("con la boleta reservada por otra petición en curso: no crea un segundo cobro", async () => {
+    sembrar({ rateLimits: { "lock-boleta-rc-calza": { ownerUid: "u-diego", hasta: Date.now() + 60_000 } } });
+    const r = await cobrarBoletaAccion(INICIAL, entrada("rc-calza"));
+    expect(r).toMatchObject({ estado: "error", errores: [expect.stringContaining("Ya estamos creando")] });
+    expect(h.crear).not.toHaveBeenCalled();
+  });
+
+  it("una reserva vencida no bloquea, y tras crear queda reservada", async () => {
+    sembrar({ rateLimits: { "lock-boleta-rc-calza": { ownerUid: "u-diego", hasta: Date.now() - 1 } } });
+    expect((await cobrarBoletaAccion(INICIAL, entrada("rc-calza"))).estado).toBe("ok");
+    expect(h.fs.leer("rateLimits", "lock-boleta-rc-calza")).toMatchObject({ ownerUid: "u-diego", hasta: expect.any(Number) });
+  });
+
+  it("dos peticiones simultáneas: solo una llega a crear el cobro", async () => {
+    let soltar!: () => void;
+    h.crear.mockImplementationOnce(
+      () => new Promise((res) => (soltar = () => res({ ok: true, cobro: { id: "chg-1", referencia: "KDR-DIE-UNO", url: "https://x.payku.cl/c" } }))),
+    );
+    const primera = cobrarBoletaAccion(INICIAL, entrada("rc-calza"));
+    await vi.waitFor(() => expect(h.crear).toHaveBeenCalledTimes(1));
+    const segunda = await cobrarBoletaAccion(INICIAL, entrada("rc-calza"));
+    soltar();
+    expect((await primera).estado).toBe("ok");
+    expect(segunda.estado).toBe("error");
+    expect(h.crear).toHaveBeenCalledTimes(1);
   });
 });

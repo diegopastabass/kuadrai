@@ -13,23 +13,29 @@
  *   `urlnotify` firmado y auditoría `cobro.crear` en la misma transacción).
  * - kuadrAI no paga ni mueve plata: solo prepara el link que paga el cliente.
  *
- * Límite conocido: el chequeo de "ya cobrada" y la creación no van en una sola
- * transacción (el núcleo llama a Payku entre medio). Un doble clic simultáneo
- * podría crear dos links; el botón se deshabilita mientras corre y la pyme ve el
- * segundo como posible duplicado (señal de riesgo de pagos preparados).
+ * Cobro doble por carrera: el chequeo de "ya cobrada" y la creación no pueden ir
+ * en una sola transacción (el núcleo llama a Payku entre medio). Por eso, antes de
+ * crear, se reserva la boleta en `rateLimits/lock-boleta-<receiptId>` con una
+ * transacción (vence en 2 min); una segunda petición mientras tanto se rechaza.
+ * Si el proveedor falla, la reserva se libera. Pasado el plazo, el cobro creado ya
+ * aparece en el chequeo de "ya cobrada".
  */
 import "server-only";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { COLLECTIONS } from "@kuadrai/shared";
+import { firestoreAdmin } from "../../firebase/admin";
 import { registrarAuditoria } from "../../audit/registrar";
 import { requerirSesion } from "../../auth/session";
 import { crearCobroInterno } from "../cobros/crear";
 import { asignarCobros, asuntoCobroBoleta, puedeCobrarBoleta } from "./cobro-boleta";
-import { leerAcuerdoPropio, leerBoletasDeAcuerdo, leerCobrosDeAcuerdo } from "./cobro-boleta-servidor";
+import { leerContextoCobroBoleta } from "./cobro-boleta-servidor";
 import type { EstadoAccion } from "./esquemas";
 
 const ACCION = "boleta.cobrar";
+/** Cuánto dura la reserva de una boleta mientras se crea su cobro. */
+export const RESERVA_BOLETA_MS = 2 * 60 * 1000;
+const idReserva = (receiptId: string) => `lock-boleta-${receiptId}`;
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 const EntradaCobrarBoletaSchema = z
@@ -74,12 +80,12 @@ export async function cobrarBoletaAccion(_previo: EstadoAccion, entrada: Entrada
 
   let acuerdo, boletas, cobros;
   try {
-    [acuerdo, boletas, cobros] = await Promise.all([leerAcuerdoPropio(uid, agreementId), leerBoletasDeAcuerdo(uid, agreementId), leerCobrosDeAcuerdo(uid, agreementId)]);
+    ({ acuerdo, boletas, cobros } = await leerContextoCobroBoleta(uid, agreementId));
   } catch (e) {
     console.error(`[honorarios] ${ACCION} lectura falló`, e instanceof Error ? e.name : "desconocido");
     return { estado: "error", errores: ["No pudimos crear el cobro. Inténtalo de nuevo en un momento."] };
   }
-  if (!acuerdo || acuerdo.estado === "cancelado") {
+  if (!acuerdo || acuerdo.estado === "cancelado" || acuerdo.estado === "borrador") {
     await auditarRechazo(uid, receiptId, "acuerdo_no_disponible");
     return { estado: "error", errores: ["No encontramos ese acuerdo."] };
   }
@@ -103,13 +109,41 @@ export async function cobrarBoletaAccion(_previo: EstadoAccion, entrada: Entrada
     };
   }
 
+  const db = firestoreAdmin();
+  const refReserva = db.collection(COLLECTIONS.rateLimits).doc(idReserva(receiptId));
+  let reservada: boolean;
+  try {
+    reservada = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(refReserva);
+      const ahora = Date.now();
+      const hasta = snap.exists ? snap.get("hasta") : undefined;
+      if (typeof hasta === "number" && hasta > ahora) return false;
+      tx.set(refReserva, { ownerUid: uid, hasta: ahora + RESERVA_BOLETA_MS });
+      return true;
+    });
+  } catch (e) {
+    console.error(`[honorarios] ${ACCION} reserva falló`, e instanceof Error ? e.name : "desconocido");
+    return { estado: "error", errores: ["No pudimos crear el cobro. Inténtalo de nuevo en un momento."] };
+  }
+  if (!reservada) {
+    await auditarRechazo(uid, receiptId, "en_curso");
+    return { estado: "error", errores: ["Ya estamos creando el cobro de esta boleta. Espera un momento y recarga."] };
+  }
+
   const creado = await crearCobroInterno(uid, {
     monto: r.monto,
     asunto: asuntoCobroBoleta(acuerdo.servicio, boleta),
     emailPagador,
     origen: { tipo: "acuerdo", id: acuerdo.id },
   });
-  if (!creado.ok) return { estado: "error", errores: [creado.mensaje] };
+  if (!creado.ok) {
+    try {
+      await refReserva.delete();
+    } catch (e) {
+      console.error(`[honorarios] ${ACCION} liberar reserva falló`, e instanceof Error ? e.name : "desconocido");
+    }
+    return { estado: "error", errores: [creado.mensaje] };
+  }
 
   revalidatePath(`/honorarios/${acuerdo.id}`);
   revalidatePath("/cobros");

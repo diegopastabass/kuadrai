@@ -19,7 +19,7 @@ export type EstadoCobroBoleta =
   | { tipo: "no_cobrable" };
 
 /** Cobros vivos o no del acuerdo, creados por el dueño (origen "acuerdo"). */
-export async function leerCobrosDeAcuerdo(uid: string, agreementId: string): Promise<CobroDeAcuerdo[]> {
+async function leerCobrosDeAcuerdo(uid: string, agreementId: string): Promise<CobroDeAcuerdo[]> {
   const snap = await firestoreAdmin()
     .collection(COLLECTIONS.charges)
     .where("ownerUid", "==", uid)
@@ -38,7 +38,7 @@ export async function leerCobrosDeAcuerdo(uid: string, agreementId: string): Pro
 }
 
 /** Boletas del acuerdo emitidas por el dueño. */
-export async function leerBoletasDeAcuerdo(uid: string, agreementId: string): Promise<Receipt[]> {
+async function leerBoletasDeAcuerdo(uid: string, agreementId: string): Promise<Receipt[]> {
   const snap = await firestoreAdmin()
     .collection(COLLECTIONS.receipts)
     .where("ownerUid", "==", uid)
@@ -54,16 +54,28 @@ export async function leerBoletasDeAcuerdo(uid: string, agreementId: string): Pr
 }
 
 /** Acuerdo del dueño como freelancer (o `null`). */
-export async function leerAcuerdoPropio(uid: string, agreementId: string): Promise<Agreement | null> {
+async function leerAcuerdoPropio(uid: string, agreementId: string): Promise<Agreement | null> {
   const snap = await firestoreAdmin().collection(COLLECTIONS.agreements).doc(agreementId).get();
   const a = snap.exists ? AgreementSchema.safeParse(snap.data()) : null;
   return a?.success && a.data.ownerUid === uid && a.data.freelancerUid === uid ? a.data : null;
 }
 
-/** receiptId → estado de cobro, para las boletas del acuerdo (las sin vincular no se cobran). */
-export async function estadoCobroDeBoletas(uid: string, agreementId: string): Promise<Record<string, EstadoCobroBoleta>> {
+/** Contrasta el uid pedido con el de la sesión (patrón DAL). */
+async function exigirDueno(uid: string): Promise<void> {
   const sesion = await requerirSesion();
   if (sesion.uid !== uid) throw new Error("Acceso denegado");
+}
+
+/** Acuerdo propio, sus boletas y sus cobros, para decidir si una boleta se puede cobrar. */
+export async function leerContextoCobroBoleta(uid: string, agreementId: string): Promise<{ acuerdo: Agreement | null; boletas: Receipt[]; cobros: CobroDeAcuerdo[] }> {
+  await exigirDueno(uid);
+  const [acuerdo, boletas, cobros] = await Promise.all([leerAcuerdoPropio(uid, agreementId), leerBoletasDeAcuerdo(uid, agreementId), leerCobrosDeAcuerdo(uid, agreementId)]);
+  return { acuerdo, boletas, cobros };
+}
+
+/** receiptId → estado de cobro, para las boletas del acuerdo (las sin vincular no se cobran). */
+export async function estadoCobroDeBoletas(uid: string, agreementId: string): Promise<Record<string, EstadoCobroBoleta>> {
+  await exigirDueno(uid);
   const [boletas, cobros] = await Promise.all([leerBoletasDeAcuerdo(uid, agreementId), leerCobrosDeAcuerdo(uid, agreementId)]);
   const asignacion = asignarCobros(boletas, cobros);
   const salida: Record<string, EstadoCobroBoleta> = {};
