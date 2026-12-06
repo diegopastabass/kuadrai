@@ -15,6 +15,7 @@ import { requerirSesion } from "@/lib/auth/session";
 import { leerCabeza, registrarEnTransaccion } from "@/lib/audit/registrar";
 import { firestoreAdmin } from "@/lib/firebase/admin";
 import { ClaveFinalidadSchema, ConsentIdSchema, FINALIDADES, FINALIDAD_SOLICITUD_RECHAZADA, INSTITUCION_MOCK } from "./catalogo";
+import { obtenerResumenCuentas, type ResumenCuentas } from "./consentimientos";
 import { proveedorFinanzasAbiertas } from "./proveedor";
 import { calcularVigenteHasta, hoySantiago } from "./vigencia";
 
@@ -40,13 +41,13 @@ const OtorgarSchema = z.object({
   alcances: AlcancesSchema,
   finalidad: ClaveFinalidadSchema,
   vigencia: VigenciaConsentimientoSchema,
-});
+}).strict(); // Claves extra (ownerUid, estado…) se rechazan, no se ignoran.
 
 /** "No autorizar" no exige elegir nada: nadie debe completar un formulario para decir que no. */
 const RechazarSchema = z.object({
   alcances: z.array(AlcanceOpenFinanceSchema).max(3).optional(),
   finalidad: ClaveFinalidadSchema.optional(),
-});
+}).strict();
 
 const MENSAJES_CAMPO: Record<CampoSolicitud, string> = {
   alcances: "Elige al menos un dato que quieras compartir.",
@@ -147,7 +148,7 @@ export async function rechazarConsentimiento(entrada: unknown): Promise<Resultad
     );
   });
   refresh();
-  return { ok: true, mensaje: "Entendido: no autorizaste el acceso. Puedes seguir usando kuadrAI con tus cartolas." };
+  return { ok: true, mensaje: "Entendido: no autorizaste el acceso. Puedes seguir usando kuadrAI igual." };
 }
 
 export async function revocarConsentimiento(consentId: unknown): Promise<ResultadoConsentimiento> {
@@ -190,4 +191,19 @@ export async function revocarConsentimiento(consentId: unknown): Promise<Resulta
   await proveedorFinanzasAbiertas(uid).revocar(id);
   refresh();
   return { ok: true, mensaje: "Revocado: kuadrAI ya no puede leer esos datos." };
+}
+
+/**
+ * "Ver mis datos": único punto que lee datos bancarios (mock). Es una acción
+ * explícita de la persona, no ocurre al cargar ni al recargar la página. Cada
+ * llamada queda auditada como `consentimiento.usar` y consume los de un solo uso.
+ */
+export async function verMisDatos(consentId: unknown): Promise<ResumenCuentas> {
+  const { uid } = await requerirSesion("/finanzas-abiertas");
+  const r = ConsentIdSchema.safeParse(consentId);
+  if (!r.success) return { ok: false, motivo: "inexistente" };
+  const resumen = await obtenerResumenCuentas(uid, r.data);
+  // Si se consumió un permiso de un solo uso, el panel debe mostrarlo expirado.
+  if (resumen.ok && resumen.consumido) refresh();
+  return resumen;
 }

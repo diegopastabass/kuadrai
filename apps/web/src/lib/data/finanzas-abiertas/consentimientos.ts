@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  AlcanceOpenFinanceSchema,
   COLLECTIONS,
   ConsentimientoInvalidoError,
   ConsentSchema,
@@ -13,7 +14,7 @@ import { requerirSesion } from "@/lib/auth/session";
 import { leerCabeza, registrarEnTransaccion } from "@/lib/audit/registrar";
 import { firestoreAdmin } from "@/lib/firebase/admin";
 import { ConsentIdSchema } from "./catalogo";
-import { proveedorFinanzasAbiertas } from "./proveedor";
+import { proveedorAccesoConsumido, proveedorFinanzasAbiertas } from "./proveedor";
 import { esUnUso, estadoEfectivo, hoySantiago, sumarDias, type EstadoConsentimiento } from "./vigencia";
 
 /** Consentimiento listo para el panel: con el estado que ve la persona. */
@@ -73,19 +74,42 @@ export type ResumenCuentas =
     }
   | { ok: false; motivo: "inexistente" | "expirado" | "revocado" | "alcance" };
 
+/** Alcances que el proveedor sabe entregar. */
+const ALCANCES_PROVEEDOR = new Set<string>(AlcanceOpenFinanceSchema.options);
+
+type Acceso =
+  | { ok: true; consent: Consent; alcances: string[]; consumido: boolean }
+  | { ok: false; motivo: "inexistente" | "expirado" | "revocado" | "alcance" };
+
 /**
- * Pasa un consentimiento de un solo uso a `expirado` tras su primer acceso
- * exitoso, en transacción con su evento de auditoría. Idempotente: si otro
- * acceso ya lo consumió, no hace nada.
+ * Autoriza UN acceso a datos bancarios en una transacción: relee y valida el
+ * consentimiento (dueño, tipo, vigencia, alcance) y registra
+ * `consentimiento.usar`. Si es de un solo uso, lo pasa a `expirado` en la misma
+ * transacción: Firestore serializa las transacciones que tocan el documento,
+ * así que de dos solicitudes simultáneas solo una lo consume; la otra relee
+ * `expirado` al reintentar.
  */
-async function consumirUnUso(uid: string, consentId: string): Promise<void> {
-  await firestoreAdmin().runTransaction(async (tx) => {
+async function autorizarAcceso(uid: string, consentId: string): Promise<Acceso> {
+  const ref = coleccion().doc(consentId);
+  return firestoreAdmin().runTransaction(async (tx): Promise<Acceso> => {
     const cabeza = await leerCabeza(tx, uid);
-    const snap = await tx.get(coleccion().doc(consentId));
-    const c = ConsentSchema.safeParse(snap.data());
-    if (!snap.exists || !c.success || c.data.ownerUid !== uid || c.data.estado !== "autorizado" || !esUnUso(c.data)) return;
+    const snap = await tx.get(ref);
+    const parsed = ConsentSchema.safeParse(snap.data());
+    // Mismo resultado si no existe o es de otra persona: no se revela su existencia.
+    if (!snap.exists || !parsed.success || parsed.data.ownerUid !== uid || parsed.data.tipo !== "open_finance") {
+      return { ok: false, motivo: "inexistente" };
+    }
+    const c = parsed.data;
+    const estado = estadoEfectivo(c, hoySantiago());
+    if (estado === "revocado") return { ok: false, motivo: "revocado" };
+    if (estado === "expirado") return { ok: false, motivo: "expirado" };
+    if (estado !== "autorizado") return { ok: false, motivo: "inexistente" };
+    const alcances = c.datos.filter((a) => ALCANCES_PROVEEDOR.has(a));
+    if (alcances.length === 0) return { ok: false, motivo: "alcance" };
+
+    const consumido = esUnUso(c);
     const ahora = Date.now();
-    tx.update(snap.ref, { estado: "expirado", actualizadoEn: ahora });
+    if (consumido) tx.update(ref, { estado: "expirado", actualizadoEn: ahora });
     registrarEnTransaccion(
       tx,
       {
@@ -94,47 +118,44 @@ async function consumirUnUso(uid: string, consentId: string): Promise<void> {
         accion: "consentimiento.usar",
         recurso: { coleccion: COLLECTIONS.consents, id: consentId },
         resultado: "ok",
-        motivo: "vigencia=un_uso;estado=expirado",
+        // Solo códigos: qué categorías se leyeron y con qué vigencia.
+        motivo: `alcances=${alcances.join(",")};vigencia=${consumido ? "un_uso" : "plazo"}`,
       },
       cabeza,
     );
+    return { ok: true, consent: c, alcances, consumido };
   });
 }
 
 /**
- * Saldos y últimos movimientos (mock) de un consentimiento vigente. Verifica
- * en Firestore que el consentimiento es del dueño y está vigente, y solo pide
- * lo que cubren sus alcances. Un consentimiento de un solo uso queda expirado
- * después de la primera lectura exitosa.
+ * Saldos, últimos movimientos y titular (mock) de un consentimiento vigente.
+ * Cada llamada es UN acceso auditado (`consentimiento.usar`), así que solo se
+ * invoca desde la Server Action "Ver mis datos", nunca durante el render.
+ * Un consentimiento de un solo uso se consume ANTES de pedir datos y solo
+ * quien lo consumió los recibe.
  */
 export async function obtenerResumenCuentas(uid: string, consentId: string): Promise<ResumenCuentas> {
   await exigirDueno(uid);
   const id = ConsentIdSchema.safeParse(consentId);
   if (!id.success) return { ok: false, motivo: "inexistente" };
-  const snap = await coleccion().doc(id.data).get();
-  const parsed = ConsentSchema.safeParse(snap.data());
-  // Mismo resultado si no existe o es de otra persona: no se revela su existencia.
-  if (!snap.exists || !parsed.success || parsed.data.ownerUid !== uid || parsed.data.tipo !== "open_finance") {
-    return { ok: false, motivo: "inexistente" };
-  }
-  const hoy = hoySantiago();
-  const estado = estadoEfectivo(parsed.data, hoy);
-  if (estado === "revocado") return { ok: false, motivo: "revocado" };
-  if (estado === "expirado") return { ok: false, motivo: "expirado" };
-  if (estado !== "autorizado") return { ok: false, motivo: "inexistente" };
 
-  const alcances = new Set(parsed.data.datos);
+  const acceso = await autorizarAcceso(uid, id.data);
+  if (!acceso.ok) return acceso;
+
+  const hoy = hoySantiago();
   const desde = sumarDias(hoy, -DIAS_MOVIMIENTOS);
-  const proveedor = proveedorFinanzasAbiertas(uid);
+  const alcances = new Set(acceso.alcances);
+  // Un solo uso: en Firestore ya está expirado; se usa lo validado en la transacción.
+  // Con plazo: el proveedor relee Firestore y corta si lo revocaron entre medio.
+  const proveedor = acceso.consumido
+    ? proveedorAccesoConsumido(id.data, { estado: "autorizado", vigenteHasta: acceso.consent.vigenteHasta, alcances: acceso.alcances })
+    : proveedorFinanzasAbiertas(uid);
   try {
     const [saldos, movimientos, titular] = await Promise.all([
       alcances.has("saldos") ? proveedor.obtenerSaldos(id.data) : null,
       alcances.has("transacciones") ? proveedor.obtenerMovimientos(id.data, desde, hoy) : null,
       alcances.has("titular") ? proveedor.obtenerTitular(id.data) : null,
     ]);
-    if (!saldos && !movimientos && !titular) return { ok: false, motivo: "alcance" };
-    const consumido = esUnUso(parsed.data);
-    if (consumido) await consumirUnUso(uid, id.data);
     return {
       ok: true,
       saldos,
@@ -142,7 +163,7 @@ export async function obtenerResumenCuentas(uid: string, consentId: string): Pro
       titular,
       desde,
       hasta: hoy,
-      consumido,
+      consumido: acceso.consumido,
     };
   } catch (e) {
     if (e instanceof ConsentimientoInvalidoError) return { ok: false, motivo: e.codigo };

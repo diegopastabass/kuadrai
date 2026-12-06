@@ -125,7 +125,7 @@ export function FormularioConsentimiento() {
 
       <Text color="secondary">
         Puedes revocar este permiso en un paso cuando quieras, y kuadrAI deja de leer esos datos al instante. Si no autorizas, kuadrAI
-        sigue funcionando igual con tus cartolas.
+        sigue funcionando igual.
       </Text>
 
       {/* Misma variante y tamaño: ninguna opción se destaca sobre la otra. */}

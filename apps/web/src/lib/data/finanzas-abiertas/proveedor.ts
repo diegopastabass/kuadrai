@@ -1,14 +1,11 @@
 import "server-only";
 import { COLLECTIONS, ConsentSchema } from "@kuadrai/shared";
-// TODO(lider): cambiar por `@kuadrai/integrations/open-finance` cuando apps/web
-// declare la dependencia (package.json + transpilePackages). Import relativo
-// aislado aquí para que el cambio sea de una línea.
 import {
   crearOpenFinanceProvider,
   type ConsentimientoVerificado,
   type MockOpenFinanceAdapter,
   type VerificadorConsentimiento,
-} from "../../../../../../packages/integrations/src/open-finance";
+} from "@kuadrai/integrations/open-finance";
 import { firestoreAdmin } from "@/lib/firebase/admin";
 import { ConsentIdSchema } from "./catalogo";
 
@@ -31,4 +28,15 @@ function verificadorPara(uid: string): VerificadorConsentimiento {
 /** Proveedor de finanzas abiertas para un usuario. El mock no guarda estado: crear uno por llamada es barato. */
 export function proveedorFinanzasAbiertas(uid: string): MockOpenFinanceAdapter {
   return crearOpenFinanceProvider(process.env, { verificarConsentimiento: verificadorPara(uid) });
+}
+
+/**
+ * Proveedor para el único acceso de un consentimiento de un solo uso que ESTA
+ * solicitud ya consumió en una transacción (en Firestore ya figura `expirado`).
+ * Solo sirve para ese `consentId` y con lo que se validó dentro de la transacción.
+ */
+export function proveedorAccesoConsumido(consentId: string, validado: ConsentimientoVerificado): MockOpenFinanceAdapter {
+  return crearOpenFinanceProvider(process.env, {
+    verificarConsentimiento: (id) => (id === consentId ? validado : null),
+  });
 }
