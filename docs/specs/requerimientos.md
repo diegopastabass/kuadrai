@@ -441,41 +441,22 @@ Las 12 épicas cubren los 21 sub-ítems de la lámina. Las historias de cada ép
 La columna vertebral es el recorrido de la plata, de arriba abajo (1 a 6). En cada actividad están las épicas que la resuelven y el perfil que más la usa. La prioridad de cada historia se fija en las fases 2 a 4.
 
 ```mermaid
-flowchart LR
-    subgraph A6["6 · Entender"]
-        direction TB
-        f1["E-01 Hoy: qué hacer ahora<br/>P1 · P2"]
-        f2["E-10 Gastos, deudas y ahorro<br/>P1 · P5"]
-        f3["E-12 Qué ve la IA y mis datos<br/>todos"]
+flowchart TB
+    subgraph R1["Antes y durante el pago"]
+        direction LR
+        A1["1 · Acordar<br/><br/>E-04 Acuerdo y registro de días · P1 P2<br/>E-07 Negociación entre agentes · P1 P2<br/>E-09 Venta por chat · P5"]
+        A2["2 · Cobrar<br/><br/>E-02 Prefactura y link de Payku · P1 P2<br/>E-08 Alias y dividir gastos · P1 P4<br/>E-09 Abono de fiado · P5"]
+        A3["3 · Pagar<br/><br/>E-04 Cliente confirma días · P4<br/>E-06 Pago preparado con mandato · P2<br/>E-11 Alertas de fraude · P1 P2"]
+        A1 --> A2 --> A3
     end
-    subgraph A5["5 · Declarar"]
-        direction TB
-        e1["E-05 Retención, bolsa y plazos<br/>P1"]
-        e2["E-05 Documentos y deudas SII<br/>P2 · P3"]
+    subgraph R2["Después del pago"]
+        direction LR
+        A4["4 · Cuadrar<br/><br/>E-03 Cartola y Modo cuadre · P2 P3<br/>E-11 Verificar comprobante · P1"]
+        A5["5 · Declarar<br/><br/>E-05 Retención, bolsa y plazos · P1<br/>E-05 Documentos y deudas SII · P2 P3"]
+        A6["6 · Entender<br/><br/>E-01 Hoy: qué hacer ahora · P1 P2<br/>E-10 Gastos, deudas y ahorro · P1 P5<br/>E-12 Qué ve la IA y mis datos · todos"]
+        A4 --> A5 --> A6
     end
-    subgraph A4["4 · Cuadrar"]
-        direction TB
-        d1["E-03 Cartola y Modo cuadre<br/>P2 · P3"]
-        d2["E-11 Verificar comprobante<br/>P1"]
-    end
-    subgraph A3["3 · Pagar"]
-        direction TB
-        c1["E-04 Cliente confirma días<br/>P4"]
-        c2["E-06 Pago preparado con mandato<br/>P2"]
-        c3["E-11 Alertas de fraude<br/>P1 · P2"]
-    end
-    subgraph A2["2 · Cobrar"]
-        direction TB
-        b1["E-02 Prefactura y link de Payku<br/>P1 · P2"]
-        b2["E-08 Alias y dividir gastos<br/>P1 · P4"]
-        b3["E-09 Abono de fiado<br/>P5"]
-    end
-    subgraph A1["1 · Acordar"]
-        direction TB
-        a1["E-04 Acuerdo y registro de días<br/>P1 · P2"]
-        a2["E-07 Negociación entre agentes<br/>P1 · P2"]
-        a3["E-09 Venta por chat<br/>P5"]
-    end
+    R1 --> R2
 ```
 
 **Recorridos por perfil** (resumen; cada paso se vuelve historia en §3):
@@ -504,34 +485,32 @@ Cada módulo parte con sus historias de usuario (`HU-`) y sigue con los requerim
 ```mermaid
 flowchart LR
     P1(["P1 Freelancer"])
-    P2(["P2 Pyme"])
-    P3(["P3 Contador"])
-    P4(["P4 Cliente sin cuenta"])
     P5(["P5 Comerciante"])
+    P2(["P2 Pyme"])
+    P4(["P4 Cliente sin cuenta"])
+    P3(["P3 Contador"])
 
     subgraph K["kuadrAI"]
-        direction TB
-        UC1(["Ver y actuar en Hoy"])
-        UC2(["Crear prefactura y link de cobro"])
-        UC3(["Subir cartola y conciliar"])
-        UC4(["Registrar días y pedir confirmación"])
-        UC5(["Confirmar días o aprobar prefactura"])
-        UC6(["Calcular boleta y ver bolsa de impuestos"])
-        UC7(["Firmar mandato y pagar pago preparado"])
-        UC8(["Negociar con agentes"])
-        UC9(["Vender por chat y anotar fiado"])
-        UC10(["Dividir gasto y cobrar por alias"])
-        UC11(["Entender gastos, deudas y ahorro"])
-        UC12(["Revisar alertas de fraude"])
-        UC13(["Ver qué ve la IA y gestionar mis datos"])
-        UC14(["Exportar para el contador"])
+        G2["Honorarios<br/>· Registrar días y pedir confirmación<br/>· Calcular boleta y ver bolsa de impuestos"]
+        G3["Finanzas personales<br/>· Dividir gasto y cobrar por alias<br/>· Entender gastos, deudas y ahorro"]
+        G4["Comercio por chat<br/>· Vender por chat y anotar fiado"]
+        G1["Uso diario<br/>· Ver y actuar en Hoy<br/>· Crear prefactura y link de cobro<br/>· Negociar con agentes<br/>· Revisar alertas de fraude<br/>· Ver qué ve la IA y gestionar mis datos"]
+        G6["Pagos<br/>· Firmar mandato y pagar pago preparado"]
+        G5["Confirmación del cliente<br/>· Confirmar días o aprobar prefactura"]
+        G7["Contabilidad<br/>· Subir cartola y conciliar<br/>· Exportar para el contador"]
     end
 
-    P1 --- UC1 & UC2 & UC4 & UC6 & UC8 & UC10 & UC11 & UC12 & UC13
-    P2 --- UC1 & UC2 & UC3 & UC5 & UC7 & UC8 & UC12 & UC13 & UC14
-    P3 --- UC3 & UC14
-    P4 --- UC5
-    P5 --- UC9 & UC10 & UC11
+    P1 --- G2
+    P1 --- G3
+    P1 --- G1
+    P5 --- G3
+    P5 --- G4
+    P2 --- G1
+    P2 --- G6
+    P2 --- G5
+    P2 --- G7
+    P4 --- G5
+    P3 --- G7
 ```
 
 ### 3.1 Plan de acción "Hoy" (HOY)
@@ -680,17 +659,16 @@ Fuente: README (núcleo 3 y niveles de autonomía) · prompt §6.5 (Agente Conci
 ```mermaid
 flowchart TD
     A["Movimiento nuevo<br/>cartola, inyección o pago Payku"] --> B{"¿Trae referencia<br/>de un cobro?"}
-    B -- "Sí" --> C["Match con el cobro<br/>confianza 100"]
-    B -- "No" --> D["Buscar candidatos<br/>RUT por blind index, monto, fecha,<br/>reglas aprendidas"]
-    D --> E["Calcular confianza<br/>y justificación"]
-    C --> F{"Confianza"}
-    E --> F
-    F -- "≥ 95" --> G["Conciliar solo<br/>✓ Cuadrado"]
-    F -- "60 a 94" --> H["Preguntar al usuario<br/>con la justificación"]
-    F -- "< 60" --> I["Revisión manual"]
-    H -- "Sí" --> J["Conciliar y ofrecer<br/>guardar regla"]
-    H -- "No / otro" --> I
-    G --> K["Auditoría"]
+    B -- "Sí" --> C["Confianza 100"]
+    B -- "No" --> D["Buscar candidatos y calcular confianza<br/>RUT por blind index, monto, fecha, reglas aprendidas"]
+    C --> F{"Confianza del match"}
+    D --> F
+    F -- "95 o más" --> G["Concilia solo<br/>✓ Cuadrado"]
+    F -- "60 a 94" --> H{"Pregunta al usuario<br/>con la justificación"}
+    F -- "menos de 60" --> I["Revisión manual"]
+    H -- "Confirma" --> J["Concilia y ofrece<br/>guardar la regla"]
+    H -- "No u otro" --> I
+    G --> K[("Auditoría")]
     J --> K
     I --> K
 ```
@@ -748,32 +726,47 @@ Este es el **flujo principal del producto**: acuerdo → días u horas registrad
 
 **Flujo de honorarios de punta a punta**
 
+*Parte 1 · Días y boleta*
+
 ```mermaid
 sequenceDiagram
     autonumber
     actor F as Freelancer
     participant K as kuadrAI
-    actor C as Cliente (pyme)
-    participant S as SII (mock o archivo)
-    participant P as Payku
+    actor C as Cliente pyme
+    participant S as SII mock o archivo
 
-    F->>K: Crea acuerdo (chat o formulario)
+    F->>K: Crea el acuerdo por chat o formulario
     F->>K: Registra días u horas
     K->>C: Link firmado con el resumen
     C->>K: Confirma u objeta
     K->>F: Calcula bruto, retención y líquido
-    F->>S: Emite la BHE en sii.cl (datos prellenados)
+    F->>S: Emite la BHE en sii.cl con datos prellenados
     S-->>K: La BHE aparece (mock o RCV subido)
-    K->>K: Cruza BHE vs. días confirmados
-    alt No calza
+    K->>K: Cruza la BHE con los días confirmados
+```
+
+*Parte 2 · Cobro y pago*
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor F as Freelancer
+    participant K as kuadrAI
+    actor C as Cliente pyme
+    participant P as Payku
+
+    alt La BHE no calza con los días
         K->>F: Alerta en Hoy con la diferencia
-    else Calza
+    else La BHE calza
         K->>P: Crea cobro PayIn
         P-->>K: Link de cobro
         K->>C: Pago preparado y verificado
         C->>P: Paga en el checkout de Payku
-        P-->>K: Webhook (se reconsulta el estado)
-        K->>K: Acuerdo → días → boleta → pago: ✓ Cuadrado
+        P-->>K: Webhook
+        K->>P: Reconsulta el estado
+        P-->>K: Estado confirmado
+        K->>K: Acuerdo, días, boleta y pago ✓ Cuadrado
     end
 ```
 
@@ -879,21 +872,16 @@ Fuente: prompt §6.0 · `AGENTS.md` reglas de dinero 1, 4 y 5 · skill `mover-pl
 
 ```mermaid
 flowchart TD
-    A["Cobro recibido<br/>link de Payku del freelancer"] --> B["Agente Pagos crea el pago preparado"]
-    B --> V1{"¿Servicios<br/>confirmados?"}
-    V1 -- "No" --> X["Bloqueado<br/>con motivos en Hoy"]
-    V1 -- "Sí" --> V2{"¿Documento<br/>tributario calza?"}
-    V2 -- "No" --> X
-    V2 -- "Sí" --> V3{"¿Riesgo < 60?<br/>Agente Riesgo"}
-    V3 -- "No" --> X
-    V3 -- "Sí" --> V4{"¿Dentro del mandato?<br/>lo valida el backend"}
-    V4 -- "No" --> X
-    V4 -- "Sí" --> V5{"¿Sobre el umbral?"}
-    V5 -- "Sí" --> R["Reautenticación o<br/>segunda aprobación"]
+    A["Llega el cobro<br/>link de Payku del freelancer"] --> B["Agente Pagos crea el pago preparado"]
+    B --> V["Verificaciones<br/>1 · Servicios confirmados<br/>2 · Documento tributario calza<br/>3 · Riesgo menor a 60, Agente Riesgo<br/>4 · Dentro del mandato, lo valida el backend"]
+    V --> Q{"¿Pasan todas?"}
+    Q -- "No" --> X["Bloqueado<br/>con los motivos en Hoy"]
+    Q -- "Sí" --> U{"¿Monto sobre<br/>el umbral?"}
+    U -- "Sí" --> R["Reautenticación o<br/>segunda aprobación"]
+    U -- "No" --> L["Listo: botón Pagar en Payku"]
     R --> L
-    V5 -- "No" --> L["Listo: botón Pagar en Payku"]
     L --> P["La persona paga<br/>en el checkout de Payku"]
-    P --> W["Webhook + reconsulta<br/>→ conciliado"]
+    P --> W["Webhook + reconsulta<br/>conciliado"]
 ```
 
 ### 3.9 Sistema multiagente (AGE)
@@ -1139,20 +1127,29 @@ Fuente: prompt §7 (antifraude y prompt injection) · `mover-plata-cl` §2 y §5
 
 **Bloqueo antifraude y prompt injection**
 
+*Parte 1 · Puntaje de riesgo*
+
 ```mermaid
 flowchart TD
-    IN["Entrada externa<br/>mensaje, PDF, comprobante,<br/>cambio de cuenta"] --> D["Se marca como dato no confiable"]
-    D --> R["Agente Riesgo evalúa señales"]
+    IN["Entrada externa<br/>mensaje, PDF, comprobante o cambio de cuenta"] --> D["Se marca como dato no confiable"]
+    D --> R["Agente Riesgo suma las señales"]
     R --> S{"Puntaje"}
-    S -- "≥ 60" --> B["Bloquear pagos preparados<br/>alerta primera en Hoy"]
+    S -- "60 o más" --> B["Bloquea los pagos preparados<br/>alerta primera en Hoy"]
     S -- "30 a 59" --> C["Confirmación reforzada"]
-    S -- "< 30" --> OK["Continúa el flujo normal"]
-    D --> INJ{"¿Trae instrucciones<br/>para el agente?"}
-    INJ -- "Sí" --> M["El backend valida contra el mandato<br/>→ rechazo"]
-    M --> AU["Auditoría + reporte del agente Riesgo"]
-    B --> AU
+    S -- "menos de 30" --> OK["Sigue el flujo normal"]
+    B --> AU[("Auditoría")]
     B --> RC["Reconfirmar por otro canal<br/>con reautenticación"]
     RC --> OK
+```
+
+*Parte 2 · Prompt injection*
+
+```mermaid
+flowchart LR
+    D["Texto externo<br/>marcado como dato"] --> INJ{"¿Trae instrucciones<br/>para el agente?"}
+    INJ -- "No" --> N["Se usa solo como dato"]
+    INJ -- "Sí" --> M["El backend valida contra el mandato<br/>y rechaza la acción"]
+    M --> AU[("Auditoría + reporte<br/>del agente Riesgo")]
 ```
 
 ### 3.16 Privacidad y derechos del titular (PRI)
@@ -1361,75 +1358,60 @@ La arquitectura es un **monolito modular con patrón orquestador–trabajadores*
 
 **Capas y puertos**
 
+*Capas, de arriba abajo*
+
 ```mermaid
 flowchart TB
-    subgraph UI["Presentación · apps/web"]
-        direction LR
-        P1["Páginas App Router<br/>Hoy · Modo cuadre · Cinta · Chat"]
-        P2["Server Actions y<br/>Route Handlers"]
-    end
-    subgraph DOM["Dominio · packages/agents y packages/shared"]
-        direction LR
-        D1["Agentes y orquestador"]
-        D2["Reglas: dinero, retención,<br/>conciliación, riesgo, mandato"]
-        D3["Esquemas Zod y config"]
-    end
-    subgraph PORTS["Puertos"]
-        direction LR
-        Q1["PaymentProvider"]
-        Q2["SiiConnector"]
-        Q3["OpenFinanceProvider"]
-        Q4["LlmPort"]
-        Q5["FieldSealer / KeyWrapper"]
-    end
-    subgraph ADP["Adaptadores · bordes"]
-        direction LR
-        A1["PaykuAdapter<br/>MockPaymentAdapter"]
-        A2["MockSiiAdapter<br/>RcvArchivoAdapter<br/>ProveedorAdapter"]
-        A3["MockOpenFinanceAdapter"]
-        A4["Genkit · fake-llm"]
-        A5["Cloud KMS · KEK de prueba"]
-    end
-    subgraph INF["Infraestructura"]
-        direction LR
-        I1["Firestore · Storage"]
-        I2["Payku API"]
-        I3["Proveedor LLM"]
-        I4["Cloud KMS · Secret Manager"]
-    end
+    UI["Presentación · apps/web<br/>Páginas App Router: Hoy, Modo cuadre, Cinta, Chat<br/>Server Actions y Route Handlers"]
+    DOM["Dominio · packages/agents y packages/shared<br/>Agentes y orquestador<br/>Reglas: dinero, retención, conciliación, riesgo, mandato<br/>Esquemas Zod y config"]
+    PORTS["Puertos<br/>PaymentProvider · SiiConnector · OpenFinanceProvider<br/>LlmPort · FieldSealer / KeyWrapper"]
+    ADP["Adaptadores · bordes<br/>se eligen por variable de entorno"]
+    INF["Infraestructura<br/>Firestore · Storage · Payku API<br/>Proveedor LLM · Cloud KMS · Secret Manager"]
+
     UI --> DOM
     DOM --> PORTS
-    ADP -. "implementan" .-> PORTS
+    PORTS -. "implementados por" .-> ADP
     ADP --> INF
+```
+
+*Cada puerto y sus adaptadores*
+
+```mermaid
+flowchart LR
+    Q1["PaymentProvider"] --> A1["PaykuAdapter<br/>MockPaymentAdapter"] --> I1[("Payku API")]
+    Q2["SiiConnector"] --> A2["MockSiiAdapter<br/>RcvArchivoAdapter<br/>ProveedorAdapter"]
+    Q3["OpenFinanceProvider"] --> A3["MockOpenFinanceAdapter"]
+    Q4["LlmPort"] --> A4["Genkit<br/>fake-llm"] --> I3[("Proveedor LLM")]
+    Q5["FieldSealer / KeyWrapper"] --> A5["Cloud KMS<br/>KEK de prueba"] --> I4[("Cloud KMS<br/>Secret Manager")]
 ```
 
 **Componentes (C4 nivel 2)**
 
 ```mermaid
-flowchart TB
+flowchart LR
     U(["Usuarios<br/>P1 a P5"])
+
     subgraph SYS["kuadrAI · Firebase"]
         W["Web + BFF<br/>Next.js 16.5 en App Hosting"]
-        F["Workers de agentes<br/>Cloud Functions 2nd gen"]
         DB[("Firestore<br/>+ Security Rules")]
+        F["Workers de agentes<br/>Cloud Functions 2nd gen"]
         ST[("Cloud Storage<br/>cartolas y comprobantes")]
-        SM["Secret Manager"]
-        KMS["Cloud KMS<br/>field-kek"]
+        SEC["Secret Manager<br/>+ Cloud KMS field-kek"]
     end
+
     PK["Payku"]
     LLM["Proveedor LLM"]
 
     U -- "HTTPS, session cookie" --> W
-    W -- "crea runs" --> DB
+    W -- "crea runs, onSnapshot" --> DB
     DB -- "trigger onRunCreated" --> F
     F -- "steps, approvals" --> DB
-    W -- "onSnapshot" --> DB
-    W --> ST
+    W -- "archivos" --> ST
     W -- "PayIn, reconsulta" --> PK
     PK -. "webhook" .-> W
     F -- "texto seudonimizado" --> LLM
-    W & F --> SM
-    W & F --> KMS
+    W -- "secretos y llaves" --> SEC
+    F -- "secretos y llaves" --> SEC
 ```
 
 ### 5.7 Decisiones de arquitectura (ADR)
@@ -1565,6 +1547,7 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
+    direction LR
     [*] --> borrador
     borrador --> enviado : PayIn creado
     enviado --> pendiente : pago en curso
@@ -1583,6 +1566,7 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
+    direction LR
     [*] --> registrado
     registrado --> enviado : link al cliente
     enviado --> confirmado : cliente confirma
@@ -1593,22 +1577,31 @@ stateDiagram-v2
 
 **Mandato y pago preparado** (`MandateSchema`, `PreparedPaymentSchema`)
 
+*Mandato*
+
 ```mermaid
 stateDiagram-v2
-    state Mandato {
-        [*] --> vigente : firmado (JWS)
-        vigente --> revocado : usuario revoca
-        vigente --> expirado : pasa vigenteHasta
-    }
-    state PagoPreparado {
-        [*] --> bloqueado : falta una verificación
-        [*] --> listo : las 5 verificaciones OK
-        bloqueado --> listo : se resuelve el motivo
-        listo --> bloqueado : riesgo nuevo o mandato revocado
-        listo --> pagado_por_usuario : la persona paga en Payku
-        listo --> cancelado
-        bloqueado --> cancelado
-    }
+    direction LR
+    [*] --> vigente : firmado con JWS
+    vigente --> revocado : usuario revoca
+    vigente --> expirado : pasa vigenteHasta
+    revocado --> [*]
+    expirado --> [*]
+```
+
+*Pago preparado* (si el mandato se revoca, el pago listo vuelve a bloqueado)
+
+```mermaid
+stateDiagram-v2
+    [*] --> bloqueado : falta una verificación
+    [*] --> listo : las verificaciones OK
+    bloqueado --> listo : se resuelve el motivo
+    listo --> bloqueado : riesgo nuevo o mandato revocado
+    listo --> pagado_por_usuario : la persona paga en Payku
+    listo --> cancelado
+    bloqueado --> cancelado
+    pagado_por_usuario --> [*]
+    cancelado --> [*]
 ```
 
 ### 6.3 Clasificación de datos
@@ -1701,28 +1694,29 @@ Los requerimientos funcionales de la integración están en §3.2 (RF-COB-04 a 1
 sequenceDiagram
     autonumber
     participant P as Payku
-    participant W as Webhook (Route Handler)
+    participant W as Webhook
     participant A as PaykuAdapter
     participant D as Firestore
     participant C as Conciliación
 
-    P->>W: POST urlnotify {transaction_id, order, status, ...}
+    P->>W: POST urlnotify con transaction_id, order y status
     W->>D: ¿Ya procesado? (idempotencyKey)
     alt Ya procesado
-        W-->>P: 200 (sin efectos)
+        W-->>P: 200 sin efectos, termina aquí
     else Nuevo
         W-->>P: 200
-        W->>A: consultarCobro(id)
-        A->>P: GET /api/transaction/{id}
-        P-->>A: status, amount (texto), currency, order
-        A-->>W: Estado normalizado (CLP entero)
-        alt Monto, moneda u orden no calzan
-            W->>D: Alerta en Hoy + auditoría (rechazado)
-        else Calza y status = success
-            W->>D: Transacción: cobro → pagado
-            W->>C: Conciliar con referencia (confianza 100)
-            C->>D: cobro → conciliado + auditoría
-        end
+    end
+    Note over W,C: Solo eventos nuevos. El webhook no se cree, se reconsulta.
+    W->>A: consultarCobro(id)
+    A->>P: GET /api/transaction/{id}
+    P-->>A: status, amount como texto, currency, order
+    A-->>W: Estado normalizado en CLP entero
+    alt Monto, moneda u orden no calzan
+        W->>D: Alerta en Hoy + auditoría, rechazado
+    else Calza y status es success
+        W->>D: cobro pasa a pagado
+        W->>C: Conciliar con referencia, confianza 100
+        C->>D: cobro pasa a conciliado + auditoría
     end
 ```
 
