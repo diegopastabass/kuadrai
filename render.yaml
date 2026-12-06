@@ -1,0 +1,84 @@
+# Render Blueprint: web de la demo de kuadrAI (Next.js) en Render + Firebase (Auth y Firestore).
+# Decisión: docs/adr/0010-render-firebase.md · Paso a paso: docs/deploy-render.md
+#
+# - Deploys MANUALES (autoDeployTrigger: off): cada deploy con tag `demo-vN` y aprobación
+#   del líder (AGENTS.md).
+# - Aquí no va ningún valor secreto. Las variables con `sync: false` se llenan en el panel
+#   de Render (Environment). La lista completa con su origen está en
+#   deploy/render/variables.plantilla.
+# - La credencial del Admin SDK NO es una variable: se sube como Secret File con el nombre
+#   `firebase-admin.json` (Render la monta en /etc/secrets/firebase-admin.json).
+# - Render define RENDER=true; la app lo usa para saber que está en la nube
+#   (lib/firebase/entorno.ts → enPlataforma) y fallar cerrado como en Cloud Run.
+
+services:
+  - type: web
+    name: kuadrai
+    runtime: node
+    plan: free            # costo 0 (ADR-0007). Duerme tras 15 min sin tráfico; ver ADR-0010
+    region: ohio          # cerca de Firestore en EE. UU.
+    autoDeployTrigger: "off"
+    healthCheckPath: /api/salud
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
+    startCommand: pnpm --filter web start
+    envVars:
+      # ---- Runtime de Node (Render usa 24 por defecto; el repo exige 22).
+      - key: NODE_VERSION
+        value: "22"
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+
+      # ---- Firebase Admin SDK (servidor). initializeApp() lee la cuenta de servicio
+      # desde GOOGLE_APPLICATION_CREDENTIALS (Secret File) y el proyecto desde GCLOUD_PROJECT.
+      - key: GOOGLE_APPLICATION_CREDENTIALS
+        value: /etc/secrets/firebase-admin.json
+      - key: GCLOUD_PROJECT
+        value: kuadrai
+      - key: GOOGLE_CLOUD_PROJECT
+        value: kuadrai
+
+      # ---- Config web PÚBLICA de Firebase (no es secreta, pero no se versiona).
+      # Se necesitan en el BUILD: Next las incrusta en el bundle del navegador.
+      - key: NEXT_PUBLIC_FIREBASE_API_KEY
+        sync: false
+      - key: NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
+        sync: false
+      - key: NEXT_PUBLIC_FIREBASE_PROJECT_ID
+        sync: false
+      - key: NEXT_PUBLIC_FIREBASE_APP_ID
+        sync: false
+
+      # ---- Origen público (https://<servicio>.onrender.com). Chequeo de Origin de
+      # /api/session y URLs que se le pasan a Payku. Sin él, cobros y payouts fallan cerrado.
+      - key: KUADRAI_ORIGEN_APP
+        sync: false
+
+      # ---- Proxies de confianza delante de la app para leer la IP real de X-Forwarded-For
+      # (límite por IP de /confirmar, lib/data/confirmaciones/red.ts). El valor por defecto (2)
+      # es el de Google; en Render se espera 1. Si sobra, se limita de más (falla cerrado);
+      # si falta, la IP se puede inventar. Confirmar en el primer deploy (docs/deploy-render.md §6).
+      - key: KUADRAI_PROXY_HOPS
+        value: "1"
+
+      # ---- Modo demo con datos 100 % sintéticos (T-53). Solo "1" exacto.
+      - key: KUADRAI_DEMO
+        value: "1"
+
+      # ---- Payku: SOLO sandbox (https://des.payku.cl). Nunca PAYKU_PERMITIR_PRODUCCION.
+      - key: PAYKU_ENV
+        value: development
+      - key: KUADRAI_PAYOUT_SANDBOX
+        value: "1"
+      - key: PAYKU_PUBLIC_TOKEN      # vacío = mock de pagos con "Simular pago (demo)"
+        sync: false
+      - key: PAYKU_PRIVATE_TOKEN
+        sync: false
+
+      # ---- Cifrado de campos y peppers: 32 bytes aleatorios en base64 cada uno, distintos.
+      # Se generan con deploy/render/generar-secretos.ps1 (van al portapapeles, nunca a pantalla).
+      - key: KUADRAI_KEK_B64
+        sync: false
+      - key: KUADRAI_PEPPER_BLIND_INDEX
+        sync: false
+      - key: KUADRAI_PEPPER_TOKENS
+        sync: false

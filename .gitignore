@@ -42,3 +42,9 @@ functions/lib/
 # Playwright
 playwright-report/
 test-results/
+
+# Deploy en Render (ADR-0010): copias locales y credenciales nunca al repo
+deploy/render/*.local
+firebase-admin*.json
+*-firebase-adminsdk-*.json
+*service-account*.json

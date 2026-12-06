@@ -1,0 +1,45 @@
+# Variables del servicio `kuadrai` en Render (ADR-0010, docs/deploy-render.md).
+#
+# Esta plantilla NO lleva valores secretos y se versiona. Para llenarla:
+#   1. Las fijas ya vienen en render.yaml: no hay que tocarlas.
+#   2. Las "SECRETO" se pegan DIRECTO en Render → kuadrai → Environment (o en el
+#      formulario del Blueprint). No las escribas en este archivo ni en una copia.
+#   3. Las "PÚBLICA" puedes copiarlas a deploy/render/variables.local (ignorado por git)
+#      y pegarlas con "Add from .env" en Render.
+#
+# Formato: VARIABLE=   # tipo · de dónde sale
+
+# ---- Fijas (render.yaml) -------------------------------------------------------
+# NODE_VERSION=22
+# NEXT_TELEMETRY_DISABLED=1
+# GOOGLE_APPLICATION_CREDENTIALS=/etc/secrets/firebase-admin.json
+# GCLOUD_PROJECT=kuadrai
+# GOOGLE_CLOUD_PROJECT=kuadrai
+# KUADRAI_PROXY_HOPS=1
+# KUADRAI_DEMO=1
+# PAYKU_ENV=development
+# KUADRAI_PAYOUT_SANDBOX=1
+
+# ---- PÚBLICA: Firebase → Configuración del proyecto → Tus apps → app web → firebaseConfig
+NEXT_PUBLIC_FIREBASE_API_KEY=        # PÚBLICA · apiKey
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=    # PÚBLICA · authDomain (kuadrai.firebaseapp.com)
+NEXT_PUBLIC_FIREBASE_PROJECT_ID=     # PÚBLICA · projectId (kuadrai)
+NEXT_PUBLIC_FIREBASE_APP_ID=         # PÚBLICA · appId
+
+# ---- PÚBLICA: URL que Render le asigna al servicio (arriba a la izquierda en el panel)
+KUADRAI_ORIGEN_APP=                  # PÚBLICA · https://kuadrai.onrender.com (sin / final)
+
+# ---- SECRETO: generar con deploy/render/generar-secretos.ps1 (se copian al portapapeles)
+KUADRAI_KEK_B64=                     # SECRETO · 32 bytes base64 · NO regenerar después de cargar datos
+KUADRAI_PEPPER_BLIND_INDEX=          # SECRETO · 32 bytes base64, distinto de los otros
+KUADRAI_PEPPER_TOKENS=               # SECRETO · 32 bytes base64, distinto de los otros
+
+# ---- SECRETO: panel de DESARROLLO de Payku (https://des.payku.cl). Nunca producción.
+PAYKU_PUBLIC_TOKEN=                  # SECRETO · vacío = mock de pagos ("Simular pago (demo)")
+PAYKU_PRIVATE_TOKEN=                 # SECRETO
+
+# ---- SECRET FILE (no es variable) ---------------------------------------------
+# Render → kuadrai → Environment → Secret Files → Add Secret File
+#   Filename: firebase-admin.json
+#   Contents: el JSON de la cuenta de servicio `kuadrai-render` (docs/deploy-render.md §2)
+# Después de subirlo, borra el .json de tu carpeta de descargas.
