@@ -12,6 +12,7 @@ const AREAS = [
   { href: "/copiloto", etiqueta: "Copiloto tributario" },
   { href: "/conciliacion", etiqueta: "Conciliación" },
   { href: "/pagos", etiqueta: "Pagos por aprobar" },
+  { href: "/cuenta-cobro", etiqueta: "Cuenta para recibir pagos" },
   { href: "/ventas", etiqueta: "Ventas" },
   { href: "/fiado", etiqueta: "Fiado" },
   { href: "/alertas", etiqueta: "Alertas" },
