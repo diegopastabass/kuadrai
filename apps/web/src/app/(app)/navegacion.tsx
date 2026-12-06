@@ -7,6 +7,7 @@ const AREAS = [
   { href: "/documentos", etiqueta: "Documentos SII" },
   { href: "/cobros", etiqueta: "Cobros" },
   { href: "/honorarios", etiqueta: "Honorarios" },
+  { href: "/boletas/nueva", etiqueta: "Preparar boleta" },
   { href: "/finanzas-abiertas", etiqueta: "Finanzas abiertas" },
 ] as const;
 

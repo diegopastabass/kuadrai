@@ -22,7 +22,7 @@ export const DURACION_SESION_MS = DURACION_SESION_S * 1000;
 export const MAX_ANTIGUEDAD_LOGIN_S = 5 * 60;
 
 /** Rutas de la app protegida, grupo `(app)`. Agrega aquí las nuevas. */
-export const RUTAS_PROTEGIDAS = ["/dashboard", "/runs", "/approvals", "/documentos", "/cobros", "/honorarios", "/finanzas-abiertas"] as const;
+export const RUTAS_PROTEGIDAS = ["/dashboard", "/runs", "/approvals", "/documentos", "/cobros", "/honorarios", "/finanzas-abiertas", "/mis-cuentas", "/boletas", "/alertas"] as const;
 
 export const DESTINO_POR_DEFECTO = "/dashboard";
 export const RUTA_LOGIN = "/login";
