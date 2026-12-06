@@ -280,6 +280,13 @@ img, video, canvas, svg { max-width: 100%; max-height: 100%; }
 .pillar.safe ul { list-style: none; margin-top: 16px; display: grid; gap: 10px; }
 .pillar.safe li { font: 500 23px/1.3 var(--display); display: flex; gap: 12px; }
 .pillar.safe li::before { content: "✓"; color: var(--ok); font-family: var(--mono); font-weight: 700; }
+.pillars.agentes { grid-template-columns: repeat(4, 1fr); gap: 40px 48px; margin-top: 48px; }
+.pillars.agentes .pillar { padding-top: 24px; }
+.pillars.agentes .pillar svg { width: 48px; height: 48px; }
+.pillars.agentes .pillar h3 { font-size: 32px; margin-top: 16px; }
+.pillars.agentes .pillar p { font-size: 21px; margin-top: 10px; }
+.pillars.agentes .pillar.safe { padding: 26px 30px; }
+.pillars.agentes .pillar.safe li { font-size: 20px; }
 
 /* ===========================================
    10 · OPORTUNIDAD: mercado en corchetes anidados
@@ -621,11 +628,30 @@ body.editing [contenteditable="true"] { outline: 1px dashed rgba(142,192,124,.6)
   </section>
 
   <!-- =========================================================
-       12 · DEMO en video (grabada con tests/e2e/grabar-demo.mjs)
+       12 · SOLUCIÓN: los 7 agentes (packages/agents)
+       ========================================================= -->
+  <section class="slide ledger" data-sec="[ Solución ]" aria-label="Los agentes de kuadrAI">
+    <div class="content">
+      <h2 class="title r">Siete agentes, <span class="ac">cada uno con su tarea.</span></h2>
+      <div class="pillars agentes">
+        <div class="pillar r" style="--d:.15s"><svg><use href="#i-link"/></svg><h3>Cobro</h3><p>Lee una venta escrita en el chat («3 tortas a $12.000») y arma el link de Payku con su referencia única.</p></div>
+        <div class="pillar r" style="--d:.22s"><svg><use href="#i-match"/></svg><h3>Conciliación</h3><p>Cruza la cartola con cobros, facturas y boletas por referencia, monto, fecha y RUT. Con 95&nbsp;% o más, cuadra solo.</p></div>
+        <div class="pillar r" style="--d:.29s"><svg><use href="#i-doc"/></svg><h3>Explicador</h3><p>Traduce la cartola a lenguaje simple y agrupa tus gastos por categoría.</p></div>
+        <div class="pillar r" style="--d:.36s"><svg><use href="#i-receipt"/></svg><h3>Honorarios</h3><p>Une cada boleta de honorarios con los cobros que la pagan.</p></div>
+        <div class="pillar r" style="--d:.43s"><svg><use href="#i-stamp"/></svg><h3>Mandatos</h3><p>Antes de actuar, revisa que el mandato esté vigente y que la operación no pase el máximo por operación ni el total firmado.</p></div>
+        <div class="pillar r" style="--d:.50s"><svg><use href="#i-bank"/></svg><h3>Pagos</h3><p>Revisa el cobro de un prestador (días confirmados, boleta, riesgo) y deja el pago listo. Pagas tú en Payku.</p></div>
+        <div class="pillar r" style="--d:.57s"><svg><use href="#i-shield"/></svg><h3>Riesgo</h3><p>Detecta compras fuera de lo habitual y pausa a los agentes hasta que confirmes.</p></div>
+        <div class="pillar safe r" style="--d:.64s"><svg><use href="#i-lock"/></svg><h3>Cómo trabajan</h3><ul><li>Reglas fijas y explicables.</li><li>Cada uno usa solo sus herramientas permitidas.</li><li>Toda acción con efectos la confirmas tú.</li></ul></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       13 · DEMO en video (grabada con tests/e2e/grabar-demo.mjs)
        ========================================================= -->
   <section class="slide ledger" data-sec="Demo" aria-label="Demo en video">
     <div class="content" style="display:flex;flex-direction:column;align-items:center;gap:28px;padding-top:0">
-      <h2 class="title r" style="margin:0">La demo, <span class="ac">en menos de 3 minutos.</span></h2>
+      <h2 class="title r" style="margin:0">Demo</h2>
       <video class="r" style="--d:.2s;width:1248px;height:702px;border-radius:16px;background:#000" controls preload="metadata" src="docs/evidence/video-demo/kuadrai-demo.webm">
         <track kind="subtitles" srclang="es" label="Español" src="docs/evidence/video-demo/kuadrai-demo.vtt">
       </video>
@@ -636,7 +662,7 @@ body.editing [contenteditable="true"] { outline: 1px dashed rgba(142,192,124,.6)
 </div>
 
 <div class="progress" id="progress"></div>
-<div class="deck-controls"><div class="navbtns"><button id="prevBtn" aria-label="Lámina anterior">←</button><button id="pageBtn" aria-label="Pantalla completa">1 / 12</button><button id="nextBtn" aria-label="Lámina siguiente">→</button></div></div>
+<div class="deck-controls"><div class="navbtns"><button id="prevBtn" aria-label="Lámina anterior">←</button><button id="pageBtn" aria-label="Pantalla completa">1 / 13</button><button id="nextBtn" aria-label="Lámina siguiente">→</button></div></div>
 <div class="edit-hotzone"></div>
 <button class="edit-toggle" id="editToggle" title="Modo edición (E)">Editar</button>
 
