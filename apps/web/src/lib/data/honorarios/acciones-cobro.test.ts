@@ -172,20 +172,53 @@ describe("cobrarBoletaAccion", () => {
   it("si el núcleo falla (cupo, proveedor), muestra su mensaje y libera la reserva", async () => {
     h.crear.mockResolvedValue({ ok: false, motivo: "limite", mensaje: "Llegaste al máximo de 20 cobros por hora." });
     expect(await cobrarBoletaAccion(INICIAL, entrada("rc-calza"))).toEqual({ estado: "error", errores: ["Llegaste al máximo de 20 cobros por hora."] });
-    expect(h.fs.leer("rateLimits", "lock-boleta-rc-calza")).toBeUndefined();
+    expect(h.fs.leer("rateLimits", "lock-boleta-u-diego-rc-calza")).toBeUndefined();
+  });
+
+  it("si el proveedor falla, la reserva NO se libera (el link pudo quedar creado en Payku)", async () => {
+    h.crear.mockResolvedValue({ ok: false, motivo: "proveedor", mensaje: "Payku no respondió." });
+    expect((await cobrarBoletaAccion(INICIAL, entrada("rc-calza"))).estado).toBe("error");
+    expect(h.fs.leer("rateLimits", "lock-boleta-u-diego-rc-calza")).toMatchObject({ ownerUid: "u-diego" });
+    expect(await cobrarBoletaAccion(INICIAL, entrada("rc-calza"))).toMatchObject({ errores: [expect.stringContaining("Ya estamos creando")] });
+    expect(h.crear).toHaveBeenCalledTimes(1);
+  });
+
+  it("si la reserva venció y otra petición la tomó, al fallar no se borra la ajena", async () => {
+    h.crear.mockImplementationOnce(async () => {
+      h.fs.sembrar("rateLimits", "lock-boleta-u-diego-rc-calza", { ownerUid: "u-diego", hasta: Date.now() + 60_000, token: "otra-peticion" });
+      return { ok: false, motivo: "limite", mensaje: "Llegaste al máximo." };
+    });
+    expect((await cobrarBoletaAccion(INICIAL, entrada("rc-calza"))).estado).toBe("error");
+    expect(h.fs.leer("rateLimits", "lock-boleta-u-diego-rc-calza")).toMatchObject({ token: "otra-peticion" });
+  });
+
+  it("si el cobro aparece entre el primer chequeo y la reserva: relee y no crea otro", async () => {
+    const original = h.fs.db.runTransaction.bind(h.fs.db);
+    let primera = true;
+    vi.spyOn(h.fs.db, "runTransaction").mockImplementation(((fn: Parameters<typeof original>[0]) => {
+      if (primera) {
+        primera = false;
+        h.fs.sembrar("charges", "chg-otro", cobro("chg-otro", LIQUIDO_340, "pendiente"));
+      }
+      return original(fn);
+    }) as typeof h.fs.db.runTransaction);
+    const r = await cobrarBoletaAccion(INICIAL, entrada("rc-calza"));
+    expect(r).toMatchObject({ estado: "error", errores: [expect.stringContaining("ya tiene un cobro")] });
+    expect(h.crear).not.toHaveBeenCalled();
+    expect(h.fs.leer("rateLimits", "lock-boleta-u-diego-rc-calza")).toBeUndefined();
   });
 
   it("con la boleta reservada por otra petición en curso: no crea un segundo cobro", async () => {
-    sembrar({ rateLimits: { "lock-boleta-rc-calza": { ownerUid: "u-diego", hasta: Date.now() + 60_000 } } });
+    sembrar({ rateLimits: { "lock-boleta-u-diego-rc-calza": { ownerUid: "u-diego", hasta: Date.now() + 60_000 } } });
     const r = await cobrarBoletaAccion(INICIAL, entrada("rc-calza"));
     expect(r).toMatchObject({ estado: "error", errores: [expect.stringContaining("Ya estamos creando")] });
     expect(h.crear).not.toHaveBeenCalled();
   });
 
   it("una reserva vencida no bloquea, y tras crear queda reservada", async () => {
-    sembrar({ rateLimits: { "lock-boleta-rc-calza": { ownerUid: "u-diego", hasta: Date.now() - 1 } } });
+    sembrar({ rateLimits: { "lock-boleta-u-diego-rc-calza": { ownerUid: "u-diego", hasta: Date.now() - 1 } } });
     expect((await cobrarBoletaAccion(INICIAL, entrada("rc-calza"))).estado).toBe("ok");
-    expect(h.fs.leer("rateLimits", "lock-boleta-rc-calza")).toMatchObject({ ownerUid: "u-diego", hasta: expect.any(Number) });
+    expect(h.fs.leer("rateLimits", "lock-boleta-u-diego-rc-calza")).toMatchObject({ ownerUid: "u-diego", hasta: expect.any(Number) });
   });
 
   it("dos peticiones simultáneas: solo una llega a crear el cobro", async () => {
