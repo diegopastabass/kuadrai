@@ -237,6 +237,8 @@ describe("evaluarPagoPreparado", () => {
         expect(urlDePagoPermitida(mala), String(mala)).toBe(false);
       }
       expect(urlDePagoPermitida("https://pagos.mock.kuadrai.test/c/x", { permitirHostMock: true })).toBe(true);
+      expect(urlDePagoPermitida("https://checkout.mock.kuadrai.test/mock_KUA-1", { permitirHostMock: true })).toBe(true);
+      expect(urlDePagoPermitida("https://checkout.mock.kuadrai.test/mock_KUA-1")).toBe(false);
       expect(urlDePagoPermitida("https://otro.mock.kuadrai.test/c/x", { permitirHostMock: true })).toBe(false);
 
       const e = base();

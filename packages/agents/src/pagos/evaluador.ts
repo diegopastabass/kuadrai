@@ -107,6 +107,14 @@ const ESTADOS_PAGABLES: ReadonlySet<Charge["estado"]> = new Set(["enviado", "pen
 
 /** Host del proveedor mock del seed (emuladores y demo). */
 export const HOST_PAGO_MOCK = "pagos.mock.kuadrai.test";
+/**
+ * Host del checkout que arma `MockPaymentAdapter` (`URL_CHECKOUT_MOCK` de
+ * `@kuadrai/integrations/payku`) para los cobros creados en la app. Sin él, todo
+ * cobro nuevo del mock quedaba "sin link seguro". Solo vale con `permitirHostMock`
+ * (fuera de la nube): en Render o App Hosting sigue rechazado.
+ */
+export const HOST_CHECKOUT_MOCK = "checkout.mock.kuadrai.test";
+const HOSTS_MOCK: ReadonlySet<string> = new Set([HOST_PAGO_MOCK, HOST_CHECKOUT_MOCK]);
 
 /**
  * ¿La URL es un checkout aceptable? Solo https, sin credenciales ni puerto, en
@@ -123,7 +131,7 @@ export function urlDePagoPermitida(url: string | undefined, opciones: { permitir
   if (u.protocol !== "https:" || u.username || u.password || u.port) return false;
   const host = u.hostname.toLowerCase();
   if (host === "payku.cl" || host.endsWith(".payku.cl")) return true;
-  return opciones.permitirHostMock === true && host === HOST_PAGO_MOCK;
+  return opciones.permitirHostMock === true && HOSTS_MOCK.has(host);
 }
 
 export function evaluarPagoPreparado(e: EntradaEvaluacion): ResultadoEvaluacion {
