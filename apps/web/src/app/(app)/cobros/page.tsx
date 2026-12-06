@@ -7,6 +7,7 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Stack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { requerirSesion } from "@/lib/auth/session";
+import { hayUrlPublica } from "@/lib/data/cobros/esquemas";
 import { ESTADOS_COBRO_SIMULABLES, proveedorEsMock } from "@/lib/data/cobros/proveedor";
 import { listarCobros } from "@/lib/data/cobros/repositorio";
 import { FormularioCobro } from "./formulario-cobro";
@@ -52,6 +53,7 @@ async function ListaCobros() {
   const { uid } = await requerirSesion("/cobros");
   const [cobros, esMock] = [await listarCobros(uid), proveedorEsMock()];
   const proveedorActivo = esMock ? "mock" : "payku";
+  const urlPublica = hayUrlPublica(process.env.KUADRAI_ORIGEN_APP);
   const filas: FilaCobro[] = cobros.map((c) => ({
     id: c.id,
     referencia: c.referencia,
@@ -70,6 +72,13 @@ async function ListaCobros() {
         <Text type="supporting" color="secondary">
           Modo demo: sin token de Payku los links son de prueba y puedes simular el pago.
         </Text>
+      ) : null}
+      {!urlPublica ? (
+        <Banner
+          status="warning"
+          title="Sin URL pública, Payku no podrá notificar; usa Actualizar estado"
+          collapsible={false}
+        />
       ) : null}
       <TablaCobros cobros={filas} />
     </Stack>

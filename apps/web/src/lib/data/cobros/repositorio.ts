@@ -24,13 +24,13 @@ const MAX_LISTADO = 200;
 
 /**
  * Cobros del usuario, más recientes primero. DAL: verifica la sesión y que el
- * `uid` pedido sea el de la sesión. Ordena en memoria para no exigir un índice
- * compuesto (ownerUid + creadoEn) que hoy no existe en firestore.indexes.json.
+ * `uid` pedido sea el de la sesión. Ordena en Firestore (índice compuesto
+ * `charges (ownerUid ASC, creadoEn DESC)`) para que el límite deje los más recientes.
  */
 export async function listarCobros(uid: string): Promise<CobroListado[]> {
   const sesion = await requerirSesion("/cobros");
   if (sesion.uid !== uid) throw new Error("No autorizado");
-  const snap = await firestoreAdmin().collection(COLLECTIONS.charges).where("ownerUid", "==", uid).limit(MAX_LISTADO).get();
+  const snap = await firestoreAdmin().collection(COLLECTIONS.charges).where("ownerUid", "==", uid).orderBy("creadoEn", "desc").limit(MAX_LISTADO).get();
   const filas: CobroListado[] = [];
   for (const doc of snap.docs) {
     const r = ChargeSchema.safeParse(doc.data());
@@ -45,18 +45,10 @@ export async function listarCobros(uid: string): Promise<CobroListado[]> {
       provider: c.provider,
       ...(c.url ? { url: c.url } : {}),
       creadoEn: c.creadoEn,
-      reconsultaPendiente: reconsultaPendienteDe(doc.data()),
+      reconsultaPendiente: c.reconsultaPendiente === true,
     });
   }
   return filas.sort((a, b) => b.creadoEn - a.creadoEn);
-}
-
-/**
- * `reconsultaPendiente` (boolean) aún no está en ChargeSchema (lo declara el líder):
- * se lee del documento crudo. TODO: leerlo del esquema cuando exista.
- */
-function reconsultaPendienteDe(datos: unknown): boolean {
-  return (datos as { reconsultaPendiente?: unknown } | null)?.reconsultaPendiente === true;
 }
 
 function aCobroParaConciliar(datos: unknown): CobroParaConciliar | null {
@@ -73,7 +65,8 @@ function aCobroParaConciliar(datos: unknown): CobroParaConciliar | null {
     estado: c.estado,
     ultimaConsultaEn: c.ultimaConsultaEn,
     ultimoMotivo: c.ultimoMotivo,
-    reconsultaPendiente: reconsultaPendienteDe(datos),
+    reconsultaPendiente: c.reconsultaPendiente === true,
+    ...(c.ultimoIntentoEn !== undefined ? { ultimoIntentoEn: c.ultimoIntentoEn } : {}),
   };
 }
 
@@ -127,7 +120,9 @@ export function depsConciliacionFirestore(proveedor: PaymentProvider, actor: Aud
           // No se pierde la notificación: el usuario la puede disparar con "Actualizar estado".
           tx.update(ref, { reconsultaPendiente: true });
         }
-        return resultado === "ok" && cobro ? { resultado, cobro } : { resultado };
+        if (resultado !== "ok" || !cobro) return { resultado };
+        tx.update(ref, { ultimoIntentoEn: ahora });
+        return { resultado, cobro: { ...cobro, ultimoIntentoEn: ahora } };
       });
     },
     consultar: (providerId) => proveedor.consultarCobro(providerId),

@@ -8,11 +8,13 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { aadPara } from "@kuadrai/crypto";
-import { COLLECTIONS, ChargeSchema } from "@kuadrai/shared";
+import { esProveedorMock } from "@kuadrai/integrations/payku";
+import { COLLECTIONS, ChargeSchema, type SealedBox } from "@kuadrai/shared";
 import { leerCabeza, registrarAuditoria, registrarEnTransaccion } from "@/lib/audit/registrar";
 import { requerirSesion } from "@/lib/auth/session";
 import { obtenerSealer, pepperTokens } from "@/lib/crypto/sealer";
 import { firestoreAdmin } from "@/lib/firebase/admin";
+import { enPlataforma } from "@/lib/firebase/entorno";
 import { procesarNotificacionPayku } from "./conciliacion";
 import { erroresPorCampo, FormularioCobroSchema, generarReferencia, leerFormularioCobro, urlsDeCobro, type CampoFormularioCobro } from "./esquemas";
 import { ENFRIAMIENTO_ACTUALIZAR_MS, firmaNotificacion, ID_COBRO, MAX_COBROS_POR_HORA } from "./politica";
@@ -27,6 +29,7 @@ export interface ResultadoCrearCobro {
 }
 
 const MENSAJE_ERROR_PROVEEDOR = "No pudimos crear el link de cobro. Inténtalo de nuevo en unos minutos.";
+const MENSAJE_CONFIGURACION = "Los cobros no están disponibles por ahora (configuración pendiente). Inténtalo más tarde.";
 const MENSAJE_LIMITE = `Llegaste al máximo de ${MAX_COBROS_POR_HORA} cobros por hora. Inténtalo más tarde.`;
 const INTENTOS_REFERENCIA = 3;
 
@@ -52,13 +55,25 @@ export async function crearCobro(formData: FormData): Promise<ResultadoCrearCobr
     return { ok: false, mensaje: MENSAJE_ERROR_PROVEEDOR };
   }
 
-  // Límite de 20 cobros por hora, reservado ANTES de crear nada en el proveedor.
-  if (!(await reservarCupoCobro(uid))) return { ok: false, mensaje: MENSAJE_LIMITE };
-
   const db = firestoreAdmin();
   const cobros = db.collection(COLLECTIONS.charges);
   const ref = cobros.doc();
   const id = ref.id;
+
+  // Configuración ANTES de consumir cupo o llamar a Payku: sellar el email, firmar
+  // urlnotify y, en la plataforma, exigir URL pública https (si no, Payku no notifica).
+  let pagadorEmailSealed: SealedBox;
+  let urls: ReturnType<typeof urlsDeCobro>;
+  try {
+    pagadorEmailSealed = await obtenerSealer().seal(emailPagador, aadPara(uid, `${COLLECTIONS.charges}/${id}`));
+    urls = urlsDeCobro(process.env.KUADRAI_ORIGEN_APP, { cobroId: id, firma: firmaNotificacion(pepperTokens(), id) });
+  } catch {
+    return { ok: false, mensaje: MENSAJE_CONFIGURACION };
+  }
+  if (enPlataforma(process.env) && !urls.urlNotificacion) return { ok: false, mensaje: MENSAJE_CONFIGURACION };
+
+  // Límite de 20 cobros por hora, reservado ANTES de crear nada en el proveedor.
+  if (!(await reservarCupoCobro(uid))) return { ok: false, mensaje: MENSAJE_LIMITE };
 
   // Referencia única: se descarta si ya existe antes de crear nada en el proveedor.
   let referencia = "";
@@ -68,10 +83,6 @@ export async function crearCobro(formData: FormData): Promise<ResultadoCrearCobr
     if (ocupada.empty) referencia = candidata;
   }
   if (!referencia) return { ok: false, mensaje: MENSAJE_ERROR_PROVEEDOR };
-
-  // Sellar y firmar ANTES de llamar al proveedor: si falta configuración, no queda un cobro huérfano en Payku.
-  const pagadorEmailSealed = await obtenerSealer().seal(emailPagador, aadPara(uid, `${COLLECTIONS.charges}/${id}`));
-  const urls = urlsDeCobro(process.env.KUADRAI_ORIGEN_APP, { cobroId: id, firma: firmaNotificacion(pepperTokens(), id) });
 
   let creado: { providerId: string; url: string };
   try {
@@ -196,6 +207,11 @@ export async function actualizarEstadoCobro(formData: FormData): Promise<void> {
     return;
   }
   // Un cobro de otro proveedor que el activo lo descarta evaluarReserva ("sin_cobro").
+  // Demo: el almacén del mock es en memoria; rehidrata cobros del seed o de antes de reiniciar
+  // (si no, la reconsulta fallaría y auditaría consulta_proveedor_fallida).
+  if (esProveedorMock(proveedor) && cobro.provider === "mock") {
+    proveedor.registrarExistente({ providerId: cobro.providerId, referencia: cobro.referencia, monto: cobro.monto });
+  }
   await procesarNotificacionPayku({ cobroId: cobro.id }, depsConciliacionFirestore(proveedor, { tipo: "usuario", id: uid }), {
     enfriamientoMs: ENFRIAMIENTO_ACTUALIZAR_MS,
   });

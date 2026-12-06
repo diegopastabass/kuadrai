@@ -11,7 +11,7 @@ import {
   type Decision,
   type DepsConciliacion,
 } from "./conciliacion";
-import { ENFRIAMIENTO_ACTUALIZAR_MS, ENFRIAMIENTO_CONSULTA_MS } from "./politica";
+import { BACKOFF_INTENTO_MS, ENFRIAMIENTO_ACTUALIZAR_MS, ENFRIAMIENTO_CONSULTA_MS } from "./politica";
 
 const AHORA = 1_765_000_000_000;
 const CTX: ContextoDecision = { ahora: AHORA, demo: false };
@@ -52,7 +52,9 @@ function depsEnMemoria(
       const cobro = cobros.get(id) ?? null;
       const resultado = evaluarReserva(cobro, ahora, opciones.proveedor ?? "payku", enfriamientoMs);
       if (resultado === "enfriamiento" && cobro && ESTADOS_EN_CURSO.has(cobro.estado)) cobro.reconsultaPendiente = true;
-      return resultado === "ok" && cobro ? { resultado, cobro: { ...cobro } } : { resultado };
+      if (resultado !== "ok" || !cobro) return { resultado };
+      cobro.ultimoIntentoEn = ahora;
+      return { resultado, cobro: { ...cobro } };
     },
     consultar: consultarSpy,
     async aplicar(id, decidir) {
@@ -185,6 +187,8 @@ describe("evaluarReserva", () => {
     expect(evaluarReserva({ ...COBRO, ultimaConsultaEn: AHORA - ENFRIAMIENTO_ACTUALIZAR_MS }, AHORA, "payku", ENFRIAMIENTO_ACTUALIZAR_MS)).toBe("ok");
     expect(evaluarReserva({ ...COBRO, estado: "pagado" }, AHORA, "payku")).toBe("ok");
     expect(evaluarReserva({ ...COBRO, estado: "conciliado" }, AHORA, "payku")).toBe("ok");
+    expect(evaluarReserva({ ...COBRO, ultimoIntentoEn: AHORA - BACKOFF_INTENTO_MS + 1 }, AHORA, "payku", 0)).toBe("enfriamiento");
+    expect(evaluarReserva({ ...COBRO, ultimoIntentoEn: AHORA - BACKOFF_INTENTO_MS }, AHORA, "payku", 0)).toBe("ok");
   });
 });
 
@@ -216,7 +220,7 @@ describe("procesarNotificacionPayku", () => {
     reloj.t += ENFRIAMIENTO_CONSULTA_MS;
     const r3 = await procesarNotificacionPayku({ cobroId: "chg-1" }, deps);
     expect(r3).toEqual({ tipo: "procesado", decision: { cambios: null, auditoria: null, consultaExitosaEn: reloj.t } });
-    expect(cobros.get("chg-1")).toEqual({ ...tras1, ultimaConsultaEn: reloj.t, reconsultaPendiente: false });
+    expect(cobros.get("chg-1")).toEqual({ ...tras1, ultimaConsultaEn: reloj.t, ultimoIntentoEn: reloj.t, reconsultaPendiente: false });
     expect(auditoria).toHaveLength(1);
   });
 
@@ -250,6 +254,10 @@ describe("procesarNotificacionPayku", () => {
     expect(cobros.get("chg-1")?.ultimaConsultaEn).toBeUndefined();
     falla = false;
     reloj.t += 1_000;
+    // Backoff de intento: dentro de 10 s no se vuelve a llamar al proveedor, aunque falló.
+    expect(await procesarNotificacionPayku({ cobroId: "chg-1" }, deps)).toEqual({ tipo: "enfriamiento" });
+    expect(cobros.get("chg-1")?.reconsultaPendiente).toBe(true);
+    reloj.t += BACKOFF_INTENTO_MS;
     await procesarNotificacionPayku({ cobroId: "chg-1" }, deps);
     expect(consultarSpy).toHaveBeenCalledTimes(2);
     expect(cobros.get("chg-1")).toMatchObject({ estado: "pagado", ultimaConsultaEn: reloj.t });

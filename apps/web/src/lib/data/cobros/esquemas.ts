@@ -5,9 +5,8 @@
  */
 import { randomInt } from "node:crypto";
 import { z } from "zod";
+import { MONTO_MAXIMO_COBRO_CLP } from "./politica";
 
-/** Máximo por cobro manual: tope del port (14 dígitos, docs/payku.md §3). */
-export const MONTO_MAXIMO_COBRO = 99_999_999_999_999;
 
 /** "18000", "18.000" o "$18.000" → 18000. Sin decimales ni negativos. */
 const MontoFormularioSchema = z
@@ -22,7 +21,7 @@ const MontoFormularioSchema = z
       .int()
       .safe()
       .positive({ message: "El monto debe ser mayor que cero." })
-      .max(MONTO_MAXIMO_COBRO, { message: "El monto es demasiado alto." }),
+      .max(MONTO_MAXIMO_COBRO_CLP, { message: "El monto máximo por cobro es $5.000.000." }),
   );
 
 export const FormularioCobroSchema = z.object({
@@ -68,6 +67,11 @@ export function generarReferencia(aleatorio: (max: number) => number = randomInt
   let sufijo = "";
   for (let i = 0; i < 6; i++) sufijo += ALFABETO_REFERENCIA[aleatorio(ALFABETO_REFERENCIA.length)];
   return `KUA-${sufijo}`;
+}
+
+/** ¿Hay una URL pública https para que Payku notifique? (sin ella, el usuario usa "Actualizar estado"). */
+export function hayUrlPublica(origenesApp: string | undefined): boolean {
+  return urlsDeCobro(origenesApp, { cobroId: "x", firma: "x" }).urlNotificacion !== undefined;
 }
 
 /**

@@ -51,6 +51,14 @@ export function notificacionAutentica(pepper: string, c: string | null, t: strin
 export const ENFRIAMIENTO_CONSULTA_MS = 30_000;
 /** Enfriamiento propio de "Actualizar estado" (lo pide el usuario a mano). */
 export const ENFRIAMIENTO_ACTUALIZAR_MS = 10_000;
+/**
+ * Backoff de intento: no se vuelve a llamar a Payku si hubo un INTENTO (exitoso
+ * o no) hace menos de 10 s. Frena ráfagas durante una caída de Payku.
+ */
+export const BACKOFF_INTENTO_MS = 10_000;
+
+/** Tope de configuración por cobro (más bajo que el máximo del port, 14 dígitos). */
+export const MONTO_MAXIMO_COBRO_CLP = 5_000_000;
 
 export const MAX_COBROS_POR_HORA = 20;
 const HORA_MS = 60 * 60_000;

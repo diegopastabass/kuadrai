@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { FormularioCobroSchema, REGEX_REFERENCIA, erroresPorCampo, generarReferencia, leerFormularioCobro, urlsDeCobro } from "./esquemas";
+import { MONTO_MAXIMO_COBRO_CLP } from "./politica";
+import { FormularioCobroSchema, hayUrlPublica, REGEX_REFERENCIA, erroresPorCampo, generarReferencia, leerFormularioCobro, urlsDeCobro } from "./esquemas";
 
 function form(campos: Record<string, string>): FormData {
   const f = new FormData();
@@ -21,6 +22,14 @@ describe("FormularioCobroSchema", () => {
 
   it.each(["0", "-100", "18000,5", "18000.5", "1e5", "abc", "", "18.00", "999999999999999"])("rechaza el monto %j", (monto) => {
     expect(FormularioCobroSchema.safeParse({ monto, asunto: "Taller", emailPagador: "a@b.cl" }).success).toBe(false);
+  });
+
+  it("tope por cobro de MONTO_MAXIMO_COBRO_CLP ($5.000.000) con mensaje claro", () => {
+    const base = { asunto: "Taller", emailPagador: "a@b.cl" };
+    expect(FormularioCobroSchema.parse({ ...base, monto: "5.000.000" }).monto).toBe(MONTO_MAXIMO_COBRO_CLP);
+    const r = FormularioCobroSchema.safeParse({ ...base, monto: "5.000.001" });
+    expect(r.success).toBe(false);
+    if (!r.success) expect(erroresPorCampo(r.error).monto).toBe("El monto máximo por cobro es $5.000.000.");
   });
 
   it("exige asunto y email válidos, con errores por campo", () => {
@@ -56,6 +65,12 @@ describe("urlsDeCobro", () => {
       urlRetorno: "https://app.kuadrai.test/cobros",
       urlNotificacion: `https://app.kuadrai.test/api/webhooks/payku?c=chg_1&t=${"ab".repeat(32)}`,
     });
+  });
+
+  it("hayUrlPublica solo con origen https", () => {
+    expect(hayUrlPublica(undefined)).toBe(false);
+    expect(hayUrlPublica("http://localhost:3000")).toBe(false);
+    expect(hayUrlPublica("https://app.kuadrai.test")).toBe(true);
   });
 
   it("ignora configuraciones inválidas o peligrosas", () => {

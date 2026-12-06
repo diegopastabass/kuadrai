@@ -8,7 +8,8 @@
  *   `c` + `t`). El cuerpo NO es confiable: su `status` nunca se usa; solo su
  *   `verification_key` se compara con la del proveedor.
  * - Siempre se reconsulta al proveedor con el `providerId` GUARDADO, con
- *   enfriamiento por cobro (30 s el webhook, 10 s "Actualizar estado").
+ *   enfriamiento por cobro (30 s el webhook, 10 s "Actualizar estado") y un
+ *   backoff de 10 s por intento, aunque haya fallado.
  *   `ultimaConsultaEn` solo avanza si la consulta resultó. Si una notificación
  *   cae en enfriamiento con el pago aún en curso, queda `reconsultaPendiente`
  *   para que el usuario la dispare con "Actualizar estado" (nada se pierde).
@@ -24,7 +25,7 @@ import {
   type Charge,
   type EstadoCobroProveedor,
 } from "@kuadrai/shared";
-import { ENFRIAMIENTO_CONSULTA_MS } from "./politica";
+import { BACKOFF_INTENTO_MS, ENFRIAMIENTO_CONSULTA_MS } from "./politica";
 
 export type EstadoCobro = Charge["estado"];
 
@@ -38,6 +39,8 @@ export interface CobroParaConciliar {
   estado: EstadoCobro;
   /** Última reconsulta EXITOSA al proveedor (ms). */
   ultimaConsultaEn?: number | undefined;
+  /** Último INTENTO de reconsulta (ms), exitoso o no: backoff de 10 s. */
+  ultimoIntentoEn?: number | undefined;
   /** Último motivo auditado por la conciliación. */
   ultimoMotivo?: string | undefined;
   /** Una notificación cayó en enfriamiento sin reconsultar. */
@@ -154,14 +157,17 @@ export function evaluarReserva(
 ): ResultadoReserva {
   if (!cobro || !cobro.providerId || cobro.provider !== proveedorActivo) return "sin_cobro";
   if (cobro.ultimaConsultaEn !== undefined && ahora - cobro.ultimaConsultaEn < enfriamientoMs) return "enfriamiento";
+  // Backoff por intento (aunque haya fallado): durante una caída de Payku no hay ráfagas.
+  if (cobro.ultimoIntentoEn !== undefined && ahora - cobro.ultimoIntentoEn < BACKOFF_INTENTO_MS) return "enfriamiento";
   return "ok";
 }
 
 export interface DepsConciliacion {
   readonly proveedor: "payku" | "mock";
   /**
-   * En una transacción: lee el cobro y aplica `evaluarReserva`. Si da
-   * "enfriamiento" y el pago sigue en curso (`ESTADOS_EN_CURSO`), guarda
+   * En una transacción: lee el cobro y aplica `evaluarReserva`. Si da "ok",
+   * graba `ultimoIntentoEn = ahora` (backoff, también si la consulta falla).
+   * Si da "enfriamiento" y el pago sigue en curso (`ESTADOS_EN_CURSO`), guarda
    * `reconsultaPendiente: true`. No avanza `ultimaConsultaEn` (eso lo hace `aplicar`).
    */
   reservarConsulta(cobroId: string, ahora: number, enfriamientoMs: number): Promise<{ resultado: ResultadoReserva; cobro?: CobroParaConciliar }>;
