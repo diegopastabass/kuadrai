@@ -29,7 +29,7 @@
 | | Deudas | Tributarias, fiado y lo que debo en un lugar | 🟨 lógica y contrato (T-47); falta pantalla |
 | | Ahorro | Metas + bolsa de impuestos | 🟨 |
 | | Lectura de cartolas | Cartola explicada en lenguaje simple | 🟨 lógica y contrato (T-47); falta pantalla |
-| Infraestructura financiera | Conciliación | Motor explicable + "Modo cuadre" | 🟨 motor listo; falta la vista "Modo cuadre" |
+| Infraestructura financiera | Conciliación | Motor explicable + "Modo cuadre" (cartola y RCV por archivo) | ✅ (T-13, T-15) |
 | | Finanzas abiertas | `OpenFinanceProvider` + consentimiento modelado según SFA | ✅ |
 | | APIs de cobro y pago | Payku PayIn + webhooks; kuadrAI prepara, la persona paga | ✅ |
 
