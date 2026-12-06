@@ -27,6 +27,8 @@ function pepper(nombre: "KUADRAI_PEPPER_BLIND_INDEX" | "KUADRAI_PEPPER_TOKENS", 
   if (modoAdmin(process.env) === "emulador") return demo;
   const valor = process.env[nombre];
   if (!valor || Buffer.byteLength(valor) < 32) throw new Error(`${nombre} no configurado`);
+  // Defensa en profundidad: fuera del emulador nunca se acepta el pepper de demo (firmas del seed).
+  if (valor === demo) throw new Error(`${nombre} usa el valor de demo`);
   return valor;
 }
 

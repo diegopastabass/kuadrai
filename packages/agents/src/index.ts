@@ -9,3 +9,4 @@ export * from "./mandatos/verificar";
 export * from "./riesgo/compras-sospechosas";
 export * from "./cobro";
 export * from "./conciliacion/motor";
+export * from "./pagos";

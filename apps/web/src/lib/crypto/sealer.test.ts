@@ -135,6 +135,15 @@ describe("peppers", () => {
     expect(() => pepperTokens()).toThrow(/no configurado/);
   });
 
+  it("en plataforma, el valor de demo se rechaza aunque tenga el largo", async () => {
+    modoPlataforma();
+    vi.stubEnv("KUADRAI_PEPPER_BLIND_INDEX", PEPPER_BLIND_INDEX_DEMO);
+    vi.stubEnv("KUADRAI_PEPPER_TOKENS", PEPPER_TOKENS_DEMO);
+    const { pepperBlindIndex, pepperTokens } = await cargar();
+    expect(() => pepperBlindIndex()).toThrow(/valor de demo/);
+    expect(() => pepperTokens()).toThrow(/valor de demo/);
+  });
+
   it("el largo se mide en bytes, no en caracteres", async () => {
     modoPlataforma();
     // 16 caracteres de 2 bytes en UTF-8 = 32 bytes: se acepta.

@@ -67,6 +67,10 @@ export const PreparedPaymentSchema = DocBaseSchema.extend({
   cobradorId: IdSchema,
   monto: ClpPositivoSchema,
   mandateId: IdSchema.optional(),
+  /** Boleta que respalda este pago: una boleta respalda un solo cobro (evita pagar dos veces el mismo trabajo). */
+  receiptId: IdSchema.optional(),
+  /** `actualizadoEn` de la boleta al preparar: si cambia, el pago deja de estar listo hasta revisarlo de nuevo. */
+  receiptActualizadoEn: z.number().int().nonnegative().optional(),
   verificaciones: z.object({
     serviciosConfirmados: z.boolean(),
     documentoCalza: z.boolean(),

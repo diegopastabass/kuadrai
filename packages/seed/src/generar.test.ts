@@ -25,6 +25,9 @@ import {
 } from "@kuadrai/shared";
 // Import relativo solo en el test: @kuadrai/seed no depende de @kuadrai/agents (el detector es puro).
 import { detectarComprasSospechosas, severidadDe } from "../../agents/src/riesgo/compras-sospechosas";
+import { verificarMandato } from "../../agents/src/mandatos/verificar";
+import { derivarClaveMandato, evaluarPagoPreparado, verificarFirmaMandato } from "../../agents/src/pagos";
+import { PEPPER_TOKENS_DEMO } from "./credenciales-demo";
 import { generarSeed } from "./generar";
 import { esRutSintetico } from "./rut-sintetico";
 import { conteosPorColeccion, type Seed } from "./tipos";
@@ -247,7 +250,7 @@ describe("generarSeed", () => {
     expect(JSON.stringify(evidencias)).not.toContain(pan);
     expect(JSON.stringify(evidencias)).not.toContain(pan.slice(-4));
 
-    const mandatos = docs(seed, COLLECTIONS.mandates);
+    const mandatos = docs(seed, COLLECTIONS.mandates).filter((m) => m.ownerUid === "seed-paula");
     expect(mandatos).toHaveLength(1);
     expect(mandatos[0]).toMatchObject({ id: "mdt-paula-cobros", ownerUid: "seed-paula", estado: "vigente" });
     expect(mandatos[0]!.vigenteHasta as string > (grande.fecha as string)).toBe(true);
@@ -257,7 +260,7 @@ describe("generarSeed", () => {
     const { seed } = await correr();
     const c = conteosPorColeccion(seed);
     expect(c[COLLECTIONS.bankMovements]).toBe(30); // 10 de los casos base + 20 cargos con tarjeta de Paula
-    expect(c[COLLECTIONS.mandates]).toBe(1);
+    expect(c[COLLECTIONS.mandates]).toBe(2); // Paula (T-42) y Rodrigo → Diego (T-10c)
     expect(c[COLLECTIONS.alerts]).toBeUndefined(); // las alertas las crea el análisis, no el seed
   });
 
@@ -271,5 +274,60 @@ describe("generarSeed", () => {
       expect(pasaLuhn(pan)).toBe(false);
     }
     expect(() => panSinteticoInvalido("123")).toThrow(RangeError);
+  });
+});
+
+describe("pagos preparados del seed (T-10c)", () => {
+  it("el mandato de Rodrigo tiene un JWS válido para su uid y no para otro", async () => {
+    const { seed } = await correr();
+    const m = MandateSchema.parse(docs(seed, COLLECTIONS.mandates).find((d) => d.id === "mdt-rodrigo-diego"));
+    expect(m).toMatchObject({ ownerUid: "seed-rodrigo", estado: "vigente", contraparteIds: ["seed-diego"], operaciones: ["aceptar_cobro"] });
+    const clave = derivarClaveMandato(PEPPER_TOKENS_DEMO);
+    expect(verificarFirmaMandato(clave, m.firma, "seed-rodrigo", m)).toEqual({ ok: true });
+    expect(verificarFirmaMandato(clave, m.firma, "seed-diego", m).ok).toBe(false);
+    expect(m.textoLegible).toMatch(/^kuadrAI puede preparar pagos hasta \$300\.000 por pago .* a Diego .*; tú confirmas cada pago\.$/);
+  });
+
+  it("un cobro de Diego queda listo y el otro bloqueado (misma lógica que el servidor)", async () => {
+    const { seed } = await correr();
+    const acuerdo = AgreementSchema.parse(docs(seed, COLLECTIONS.agreements).find((d) => d.id === "agr-diego-austral"));
+    const mandato = MandateSchema.parse(docs(seed, COLLECTIONS.mandates).find((d) => d.id === "mdt-rodrigo-diego"));
+    const confirmados = new Set(
+      docs(seed, COLLECTIONS.confirmations)
+        .map((c) => ConfirmationSchema.parse(c))
+        .filter((c) => c.agreementId === acuerdo.id && c.decision === "confirmado" && c.usadoEn !== undefined)
+        .flatMap((c) => c.entryIdsConfirmados.map((id) => `${c.id}/${id}`)),
+    );
+    const servicios = docs(seed, COLLECTIONS.services)
+      .map((d) => ServiceEntrySchema.parse(d))
+      .filter((s) => s.agreementId === acuerdo.id)
+      .map((s) => ({ fecha: s.fecha, estado: s.estado, confirmadoPorCliente: s.estado === "confirmado" && confirmados.has(`${s.confirmationId}/${s.id}`) }));
+    const boletas = docs(seed, COLLECTIONS.receipts).map((d) => ReceiptSchema.parse(d)).filter((r) => r.agreementId === acuerdo.id);
+    const cobros = docs(seed, COLLECTIONS.charges)
+      .map((d) => ChargeSchema.parse(d))
+      .filter((c) => c.origen.tipo === "acuerdo" && c.origen.id === acuerdo.id && (c.estado === "enviado" || c.estado === "pendiente"));
+    expect(cobros.map((c) => c.id).sort()).toEqual(["chg-diego-002", "chg-diego-003"]);
+    const clave = derivarClaveMandato(PEPPER_TOKENS_DEMO);
+    const resultado = Object.fromEntries(
+      cobros.map((c) => {
+        const ev = evaluarPagoPreparado({
+          cobro: c,
+          acuerdo,
+          servicios,
+          // chg-diego-001 (conciliado) consume rcpt-diego-001: una boleta respalda un solo cobro.
+          boleta: boletas.find((r) => r.id !== "rcpt-diego-001" && (r.conRetencion ? r.liquido : r.bruto) === c.monto && r.cruce?.estado === "calza") ?? null,
+          riesgo: { retencionActiva: false, alertasAbiertas: 0 },
+          mandato: {
+            firmaValida: verificarFirmaMandato(clave, mandato.firma, "seed-rodrigo", mandato).ok,
+            verificacion: verificarMandato(mandato, { tipo: "aceptar_cobro", contraparteId: c.ownerUid, monto: c.monto, fecha: "2026-12-05" }),
+          },
+          segundaAprobacion: { otorgada: false },
+          permitirHostMock: true,
+        });
+        return [c.id, ev];
+      }),
+    );
+    expect(resultado["chg-diego-002"]).toMatchObject({ estado: "listo", motivosBloqueo: [] });
+    expect(resultado["chg-diego-003"]).toMatchObject({ estado: "bloqueado", verificaciones: { documentoCalza: false, dentroDeMandato: true } });
   });
 });

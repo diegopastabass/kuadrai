@@ -30,10 +30,15 @@ import {
   ServiceEntrySchema,
   TaxDocumentSchema,
   UserProfileSchema,
+  clp,
+  formatearClp,
   type CollectionName,
   type Rol,
   type SealedBox,
 } from "@kuadrai/shared";
+// Firma de mandatos compartida con el servidor (módulo autocontenido, solo node:crypto).
+// TODO(líder): importar desde "@kuadrai/agents" cuando seed dependa del paquete y el índice exporte ./pagos.
+import { derivarClaveMandato, firmarMandato } from "../../agents/src/pagos/firma-mandato";
 import { DOMINIO_DEMO, PEPPER_BLIND_INDEX_DEMO, PEPPER_TOKENS_DEMO } from "./credenciales-demo";
 import { mulberry32, SEMILLA_SEED, type Prng } from "./prng";
 import { crearGeneradorRut, type RutSintetico } from "./rut-sintetico";
@@ -678,6 +683,80 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
     firma: "demo.seed.firma-no-valida",
     estado: "vigente",
     textoLegible: "kuadrAI puede preparar links de cobro de hasta $400.000 a Mantenciones Eléctricas Austral SpA por la contabilidad del mes; tú confirmas cada uno.",
+  });
+
+  // ---------------------------------------------------------------- Pagos preparados (T-10c)
+  // Rodrigo firmó un mandato para que kuadrAI le prepare los pagos de Diego. Diego le mandó dos
+  // cobros del acuerdo: uno con 3 días confirmados y su BHE que calza (queda "listo") y otro por
+  // días que Rodrigo aún no confirma y sin boleta (queda "bloqueado").
+  // Va al final para no cambiar la secuencia del PRNG de los datos anteriores.
+  const periodo2 = habiles.slice(confirmados.length, confirmados.length + 3);
+  if (periodo2.length !== 3 || periodo2.some((d) => recientes.includes(d))) throw new Error("Seed: no hay días hábiles para el segundo período de Diego");
+  const confirmationId2 = "conf-diego-austral-02";
+  const entryIds2 = periodo2.map((_, i) => `svc-diego-c${String(i + 1).padStart(2, "0")}`);
+  periodo2.forEach((fecha, i) => {
+    acc.agregar(COLLECTIONS.services, ServiceEntrySchema, {
+      ...base(entryIds2[i]!, UIDS.diego, desdeAcuerdo + confirmados.length + i, -6),
+      agreementId: agreement.id,
+      fecha,
+      cantidad: 1,
+      nota: prng.elegir(notas),
+      estado: "confirmado",
+      confirmationId: confirmationId2,
+    });
+  });
+  acc.agregar(COLLECTIONS.confirmations, ConfirmationSchema, {
+    ...base(confirmationId2, UIDS.diego, -7, -6),
+    agreementId: agreement.id,
+    entryIds: entryIds2,
+    tokenHash: hmacHex(PEPPER_TOKENS_DEMO, `token-demo:${confirmationId2}`),
+    expiraEn: t(0),
+    usadoEn: t(-6),
+    decision: "confirmado",
+    entryIdsConfirmados: entryIds2,
+  });
+  const fechaBoletaDiego2 = f(-4);
+  const tasaDiego2 = tasaRetencionBp(fechaBoletaDiego2);
+  const retDiego2 = calcularRetencion(montoServicio(periodo2.length, tarifaDia), tasaDiego2);
+  acc.agregar(COLLECTIONS.receipts, ReceiptSchema, {
+    ...base("rcpt-diego-002", UIDS.diego, -4),
+    tipo: "BHE",
+    folio: folio(100, 999),
+    fechaEmision: fechaBoletaDiego2,
+    agreementId: agreement.id,
+    periodo: { desde: periodo2[0]!, hasta: periodo2[periodo2.length - 1]! },
+    bruto: retDiego2.bruto,
+    retencion: retDiego2.retencion,
+    liquido: retDiego2.liquido,
+    tasaBp: tasaDiego2,
+    conRetencion: true,
+    origen: "mock",
+    cruce: { estado: "calza", diferencias: [] },
+  });
+  await cobro({ owner: UIDS.diego, id: "chg-diego-002", prefijo: "DIE", monto: retDiego2.liquido, asunto: "Honorarios desarrollo portal (3 días)", estado: "enviado", origen: { tipo: "acuerdo", id: agreement.id }, dias: -3 });
+  // Días recientes (1 + medio día) aún sin confirmar y sin boleta: bloqueado.
+  const retRecientes = calcularRetencion(montoServicio(1.5, tarifaDia), tasaRetencionBp(f(-1)));
+  await cobro({ owner: UIDS.diego, id: "chg-diego-003", prefijo: "DIE", monto: retRecientes.liquido, asunto: "Honorarios desarrollo portal (días recientes)", estado: "pendiente", origen: { tipo: "acuerdo", id: agreement.id }, dias: -1 });
+
+  const finDeAnio = `${anioHoy}-12-31`;
+  const vigenciaRodrigo = finDeAnio >= f(14) ? finDeAnio : f(120);
+  const [aa, mm, dd] = vigenciaRodrigo.split("-");
+  const contenidoMandato = {
+    ...base("mdt-rodrigo-diego", UIDS.rodrigo, -2),
+    operaciones: ["aceptar_cobro" as const],
+    contraparteIds: [UIDS.diego],
+    maxPorOperacion: 300_000,
+    maxTotal: 1_500_000,
+    usadoTotal: 0,
+    vigenteHasta: vigenciaRodrigo,
+    proposito: "el desarrollo y la mantención del portal de clientes",
+    estado: "vigente" as const,
+    textoLegible: `kuadrAI puede preparar pagos hasta ${formatearClp(clp(300_000))} por pago (${formatearClp(clp(1_500_000))} en total) a Diego por el desarrollo y la mantención del portal de clientes, hasta el ${dd}/${mm}/${aa}; tú confirmas cada pago.`,
+  };
+  acc.agregar(COLLECTIONS.mandates, MandateSchema, {
+    ...contenidoMandato,
+    // JWS HS256 real con la subclave del pepper de DEMO: el servidor (emulador) lo acepta.
+    firma: firmarMandato(derivarClaveMandato(PEPPER_TOKENS_DEMO), UIDS.rodrigo, contenidoMandato, t(-2)),
   });
 
   return { usuarios, documentos: acc.docs };
