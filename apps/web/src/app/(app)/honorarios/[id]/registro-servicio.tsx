@@ -105,7 +105,7 @@ export function RegistroServicio({ acuerdo, hoy }: { acuerdo: AcuerdoParaRegistr
         <TextInput label="Hito o entregable" placeholder="Ej.: Maqueta aprobada" value={hito} onChange={setHito} size="lg" isRequired />
       ) : null}
 
-      <TextInput label="Nota" description="Opcional. La verá tu cliente al confirmar." value={nota} onChange={setNota} isOptional />
+      <TextInput label="Nota" description="Opcional. Tu cliente la verá en el link de confirmación: no pongas datos bancarios ni claves." value={nota} onChange={setNota} isOptional />
 
       {acuerdo.unidad === "dia" ? (
         <Stack direction="horizontal" gap={3} wrap="wrap">

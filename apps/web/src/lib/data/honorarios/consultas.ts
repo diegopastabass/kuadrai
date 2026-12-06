@@ -7,7 +7,17 @@ import "server-only";
  * Los documentos se validan con Zod; los inválidos se descartan.
  * A la UI nunca llegan campos sellados (RUT, contacto) de las contrapartes.
  */
-import { AgreementSchema, COLLECTIONS, CounterpartySchema, ServiceEntrySchema, type Agreement, type Counterparty, type ServiceEntry } from "@kuadrai/shared";
+import {
+  AgreementSchema,
+  COLLECTIONS,
+  CounterpartySchema,
+  ReceiptSchema,
+  ServiceEntrySchema,
+  type Agreement,
+  type Counterparty,
+  type Receipt,
+  type ServiceEntry,
+} from "@kuadrai/shared";
 import type { z } from "zod";
 import { requerirSesion } from "@/lib/auth/session";
 import { firestoreAdmin } from "@/lib/firebase/admin";
@@ -83,4 +93,14 @@ export async function listarContrapartes(uid: string): Promise<ContraparteVisibl
     .filter((c): c is Counterparty => c !== null && c.ownerUid === dueno && (c.tipo === "pyme" || c.tipo === "persona"))
     .map(({ id, nombre, tipo, retieneHonorarios }) => ({ id, nombre, tipo, retieneHonorarios }))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, "es-CL"));
+}
+
+/** Boletas del usuario de un acuerdo, más las que aún no tienen acuerdo (candidatas a vincular), de la más reciente a la más antigua. */
+export async function listarBoletasParaAcuerdo(uid: string, agreementId: string): Promise<Receipt[]> {
+  const dueno = await exigirDueno(uid);
+  const snap = await firestoreAdmin().collection(COLLECTIONS.receipts).where("ownerUid", "==", dueno).get();
+  return snap.docs
+    .map((d) => parsear(ReceiptSchema, d.data()))
+    .filter((r): r is Receipt => r !== null && r.ownerUid === dueno && (r.agreementId === agreementId || r.agreementId === undefined))
+    .sort((a, b) => (a.fechaEmision === b.fechaEmision ? b.creadoEn - a.creadoEn : a.fechaEmision < b.fechaEmision ? 1 : -1));
 }

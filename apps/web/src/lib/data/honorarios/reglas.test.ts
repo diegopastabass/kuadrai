@@ -5,6 +5,8 @@ import {
   esFechaValida,
   hoyEnChile,
   resumenAcuerdo,
+  tasasPosibles,
+  textoRetencionEstimada,
   validarRegistro,
   type AcuerdoReglas,
   type RegistroExistente,
@@ -257,5 +259,31 @@ describe("diasHabilesDelPeriodo y fechas", () => {
     expect(esFechaValida("2026-02-29")).toBe(false);
     // 02:00 UTC del 1 de enero = 23:00 del 31 de diciembre en Santiago (UTC−3 en verano).
     expect(hoyEnChile(new Date("2027-01-01T02:00:00Z"))).toBe("2026-12-31");
+  });
+});
+
+describe("tasasPosibles y textoRetencionEstimada (retención estimada)", () => {
+  it("lejos de fin de año y período dentro del año: solo la tasa del año", () => {
+    expect(tasasPosibles("2026-06-10", { hasta: "2026-10-31" })).toEqual([{ anio: 2026, tasaBp: 1525 }]);
+  });
+
+  it("período que cruza de año o pocos días para fin de año: ambas tasas", () => {
+    expect(tasasPosibles("2026-06-10", { hasta: "2027-01-31" })).toEqual([
+      { anio: 2026, tasaBp: 1525 },
+      { anio: 2027, tasaBp: 1600 },
+    ]);
+    expect(tasasPosibles("2026-11-16")).toHaveLength(2); // 45 días al 31-12
+    expect(tasasPosibles("2026-11-15")).toHaveLength(1);
+    expect(tasasPosibles("2027-12-20")).toEqual([
+      { anio: 2027, tasaBp: 1600 },
+      { anio: 2028, tasaBp: 1700 },
+    ]);
+  });
+
+  it("texto con la tasa del año de emisión y la siguiente, redondeado al peso", () => {
+    expect(textoRetencionEstimada(297_500 as never, [{ anio: 2026, tasaBp: 1525 }, { anio: 2027, tasaBp: 1600 }])).toBe(
+      "Retención estimada: $45.369 (15,25 % si la boleta se emite en 2026; en 2027 es 16 %)",
+    );
+    expect(textoRetencionEstimada(100_000 as never, [{ anio: 2026, tasaBp: 1525 }])).toBe("Retención estimada: $15.250 (15,25 % si la boleta se emite en 2026)");
   });
 });

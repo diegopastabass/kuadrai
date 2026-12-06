@@ -7,12 +7,16 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Stack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { requerirSesion } from "@/lib/auth/session";
-import { listarContrapartes, listarRegistros, obtenerAcuerdo } from "@/lib/data/honorarios/consultas";
-import { hoyEnChile, resumenAcuerdo } from "@/lib/data/honorarios/reglas";
+import { listarConfirmaciones } from "@/lib/data/confirmaciones/consultas";
+import { listarBoletasParaAcuerdo, listarContrapartes, listarRegistros, obtenerAcuerdo } from "@/lib/data/honorarios/consultas";
+import { calcularMontoRegistro, hoyEnChile, resumenAcuerdo } from "@/lib/data/honorarios/reglas";
 import { AvisoLaboral } from "../_componentes/aviso-laboral";
 import { textoPeriodo, textoTarifa } from "../_componentes/formato";
 import { ResumenMontos } from "../_componentes/resumen";
+import { BoletasAcuerdo } from "./boletas-acuerdo";
 import { CintaRegistros } from "./cinta-registros";
+import { EnviarCliente, type RegistroEnviable } from "./enviar-cliente";
+import { LinksCliente } from "./links-cliente";
 import { RegistroServicio } from "./registro-servicio";
 
 export const metadata: Metadata = { title: "Acuerdo" };
@@ -37,7 +41,23 @@ async function DetalleAcuerdo({ params }: { params: Promise<{ id: string }> }) {
   const sesion = await requerirSesion(`/honorarios/${encodeURIComponent(id)}`);
   const acuerdo = await obtenerAcuerdo(sesion.uid, id);
   if (!acuerdo) notFound();
-  const [registros, contrapartes] = await Promise.all([listarRegistros(sesion.uid, acuerdo.id), listarContrapartes(sesion.uid)]);
+  const [registros, contrapartes, confirmaciones, boletas] = await Promise.all([
+    listarRegistros(sesion.uid, acuerdo.id),
+    listarContrapartes(sesion.uid),
+    listarConfirmaciones(sesion.uid, acuerdo.id),
+    listarBoletasParaAcuerdo(sesion.uid, acuerdo.id),
+  ]);
+  const esFreelancer = acuerdo.freelancerUid === sesion.uid && sesion.roles.includes("freelancer");
+  const enviables: RegistroEnviable[] = registros
+    .filter((r): r is typeof r & { estado: "registrado" | "enviado" } => r.estado === "registrado" || r.estado === "enviado")
+    .map((r) => ({
+      id: r.id,
+      fecha: r.fecha,
+      cantidad: r.cantidad,
+      estado: r.estado,
+      monto: acuerdo.tarifa.unidad === "proyecto" ? null : calcularMontoRegistro(acuerdo, r.cantidad),
+      ...(r.hito ? { hito: r.hito } : {}),
+    }));
   const cliente = contrapartes.find((c) => c.id === acuerdo.clienteId);
   const hoy = hoyEnChile();
   const resumen = resumenAcuerdo(acuerdo, registros, hoy);
@@ -83,6 +103,16 @@ async function DetalleAcuerdo({ params }: { params: Promise<{ id: string }> }) {
       )}
 
       <CintaRegistros agreementId={acuerdo.id} unidad={acuerdo.tarifa.unidad} registros={registros} />
+
+      {esFreelancer && (acuerdo.estado === "activo" || acuerdo.estado === "cerrado") ? (
+        <Card padding={4}>
+          <EnviarCliente agreementId={acuerdo.id} unidad={acuerdo.tarifa.unidad} registros={enviables} />
+        </Card>
+      ) : null}
+
+      <LinksCliente confirmaciones={confirmaciones} />
+
+      {esFreelancer ? <BoletasAcuerdo agreementId={acuerdo.id} boletas={boletas} requiereBte={acuerdo.requiereBte} /> : null}
 
       {sesion.roles.includes("pyme") ? <AvisoLaboral /> : null}
     </Stack>

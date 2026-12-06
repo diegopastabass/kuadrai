@@ -10,6 +10,7 @@
 import {
   calcularRetencion,
   clp,
+  formatearClp,
   esDiaHabil,
   esFeriado,
   sumarDias,
@@ -305,4 +306,44 @@ export function formatearCantidad(unidad: Agreement["tarifa"]["unidad"], cantida
   const n = cantidad.toLocaleString("es-CL", { maximumFractionDigits: 2 });
   const [sing, plur] = unidad === "dia" ? ["día", "días"] : unidad === "hora" ? ["hora", "horas"] : ["hito", "hitos"];
   return `${n} ${cantidad === 1 ? sing : plur}`;
+}
+
+/** Con esta cantidad de días o menos para el 31 de diciembre, se muestra también la tasa del año siguiente. */
+export const DIAS_AVISO_FIN_DE_ANIO = 45;
+
+export interface TasaPosible {
+  anio: number;
+  tasaBp: number;
+}
+
+/**
+ * Tasas con que podría emitirse la boleta: la tasa depende del AÑO DE EMISIÓN,
+ * que todavía no se conoce. Siempre la del año de `hoy`; además la del siguiente
+ * si el período del acuerdo cruza de año o faltan pocos días para fin de año.
+ * Fuente: `RETENCION_HONORARIOS_BP` (Ley 21.133).
+ */
+export function tasasPosibles(hoy: string, periodo?: Pick<Agreement["periodo"], "hasta">): TasaPosible[] {
+  const anio = Number(hoy.slice(0, 4));
+  const tasas: TasaPosible[] = [{ anio, tasaBp: tasaRetencionBp(hoy) }];
+  const diasAFin = (Date.parse(`${anio}-12-31T00:00:00Z`) - Date.parse(`${hoy}T00:00:00Z`)) / 86_400_000;
+  const cruzaDeAnio = periodo !== undefined && Number(periodo.hasta.slice(0, 4)) > anio;
+  if (cruzaDeAnio || diasAFin <= DIAS_AVISO_FIN_DE_ANIO) tasas.push({ anio: anio + 1, tasaBp: tasaRetencionBp(`${anio + 1}-01-01`) });
+  return tasas;
+}
+
+/** "15,25 %" o "16 %" (sin decimales de sobra). */
+function tasaCorta(bp: number): string {
+  return `${(bp / 100).toLocaleString("es-CL", { maximumFractionDigits: 2 })} %`;
+}
+
+/**
+ * "Retención estimada: $45.369 (15,25 % si la boleta se emite en 2026; en 2027 es 16 %)".
+ * Es una estimación: el monto final depende de la fecha de emisión de la boleta.
+ */
+export function textoRetencionEstimada(bruto: Clp, tasas: readonly TasaPosible[]): string {
+  const [primera, ...resto] = tasas;
+  if (!primera) return "";
+  const monto = calcularRetencion(bruto, primera.tasaBp).retencion;
+  const otras = resto.map((t) => `en ${t.anio} es ${tasaCorta(t.tasaBp)}`).join("; ");
+  return `Retención estimada: ${formatearClp(clp(monto))} (${tasaCorta(primera.tasaBp)} si la boleta se emite en ${primera.anio}${otras ? `; ${otras}` : ""})`;
 }

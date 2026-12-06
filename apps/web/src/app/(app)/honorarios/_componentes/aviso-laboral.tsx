@@ -9,8 +9,8 @@ export function AvisoLaboral() {
       <Stack as="aside" gap={1} aria-label="Aviso sobre relación laboral">
         <Text type="label">Ojo con la relación laboral</Text>
         <Text type="supporting">
-          Si cumple horario, recibe órdenes directas y trabaja de forma continua, la relación podría ser laboral; revísalo con un contador o
-          abogado.
+          Si quien presta el servicio cumple horario, recibe órdenes directas y trabaja de forma continua, la relación podría ser laboral
+          aunque se pague con boleta. kuadrAI no entrega asesoría legal: revísalo con un contador o abogado.
         </Text>
       </Stack>
     </Card>
