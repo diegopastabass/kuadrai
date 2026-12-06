@@ -448,6 +448,7 @@ describe("confirmarPagoWallet", () => {
       monto: 2000,
       estado: "pending",
       identificadorPayout: "mockpo_pp-chg-1",
+      provider: "mock",
       firmaHash: hashFirma(resumen.firma),
     });
     // El pago preparado sigue "listo" (no se marca pagado) y el cobro sigue por pagar.

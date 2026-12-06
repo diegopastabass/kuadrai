@@ -13,7 +13,8 @@ export interface FieldSealer {
 /**
  * Envuelve y desenvuelve DEKs. Implementaciones:
  * - `LocalKeyWrapper`: KEK de prueba en memoria (emuladores, tests, CI). Nunca en producción.
- * - `KmsKeyWrapper`: Cloud KMS (se agrega cuando exista el proyecto GCP).
+ * - `EnvKeyWrapper`: KEK en una variable secreta (producción, ADR-0009).
+ * - Cloud KMS: plan de migración del ADR-0009 (aún no implementado).
  */
 export interface KeyWrapper {
   /** Identificador de la versión de KEK usada (se guarda en `kmsKeyVersion`). */

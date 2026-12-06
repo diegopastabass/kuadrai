@@ -86,6 +86,13 @@ export const PayoutSchema = DocBaseSchema.extend({
   estado: EstadoPayoutSchema,
   /** `identifier_payout` de Payku, para reconsultar con `GET /api/payoutv3/{id}`. */
   identificadorPayout: z.string().max(80).optional(),
+  /**
+   * Proveedor que emitió `identificadorPayout` (T-60): se guarda junto con él y la
+   * reconsulta exige que el proveedor activo sea el mismo (un id del mock nunca se
+   * consulta en Payku ni al revés). Opcional por compatibilidad: los payouts previos
+   * no lo tienen.
+   */
+  provider: z.enum(["payku", "mock"]).optional(),
   /** Código del motivo de rechazo, sin datos del titular. */
   motivoRechazo: z.string().max(200).optional(),
   /** Hash de la firma humana consumida (un solo uso). */

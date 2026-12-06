@@ -131,7 +131,7 @@ describe("buscarCoincidencias (proponer)", () => {
     expect(evs.map((e) => e.accion)).toEqual(["conciliacion.proponer", "conciliacion.confirmar"]);
     expect(evs[1]).toMatchObject({ actor: { tipo: "sistema", id: "conciliacion" }, motivo: expect.stringMatching(/^auto=1;confianza=\d+;movimientos=1;cobrosConciliados=1;documentos=0$/) });
     // Sin hashes ni ids (son hex al azar según la fecha y pueden contener "250"): solo el contenido auditado.
-    const contenido = evs.map(({ hash: _h, prevHash: _p, id: _i, ...resto }) => resto);
+    const contenido = evs.map((e) => Object.fromEntries(Object.entries(e).filter(([k]) => k !== "hash" && k !== "prevHash" && k !== "id")));
     expect(JSON.stringify(contenido)).not.toMatch(/ABONO|KUA-|250/);
     expect(cadenaOk()).toBe(true);
     expect(h.refresh).toHaveBeenCalled();

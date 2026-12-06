@@ -115,6 +115,8 @@ interface OpcionesInternas {
   origen?: string | undefined;
   /** `identifier_payout` confirmado por la reconsulta (solo se guarda si el payout no tenía). */
   identificadorPayout?: string | undefined;
+  /** Proveedor que emitió `identificadorPayout`: se guarda solo junto con él. */
+  proveedor?: ConsultorPayout["nombre"] | undefined;
   reconsultadoEn?: number | undefined;
   /** Avisos de verificación (códigos) que se auditan como `error` sin bloquear. */
   avisos?: string[] | undefined;
@@ -206,7 +208,9 @@ async function aplicarInterno(payoutId: string, hacia: EstadoPayout, motivo: str
       estado: hacia,
       actualizadoEn: ahora,
       ...(esRechazo && codigo ? { motivoRechazo: codigo } : {}),
-      ...(o.identificadorPayout && !payout.identificadorPayout && ID_PAYKU.test(o.identificadorPayout) ? { identificadorPayout: o.identificadorPayout } : {}),
+      ...(o.identificadorPayout && !payout.identificadorPayout && ID_PAYKU.test(o.identificadorPayout)
+        ? { identificadorPayout: o.identificadorPayout, ...(o.proveedor ? { provider: o.proveedor } : {}) }
+        : {}),
       ...(o.reconsultadoEn !== undefined ? { ultimaReconsultaEn: o.reconsultadoEn } : {}),
     });
 
@@ -284,13 +288,14 @@ export async function aplicarEstadoPayout(
   payoutId: string,
   estado: EstadoPayout,
   motivo?: string,
-  opciones: { actor?: AuditEvent["actor"]; origen?: string; identificadorPayout?: string } = {},
+  opciones: { actor?: AuditEvent["actor"]; origen?: string; identificadorPayout?: string; proveedor?: ConsultorPayout["nombre"] } = {},
 ): Promise<ResultadoEstadoPayout> {
   return aplicarInterno(payoutId, EstadoPayoutSchema.parse(estado), motivo, {
     actor: opciones.actor ?? ACTOR_SISTEMA,
     tabla: "servidor",
     origen: opciones.origen,
     identificadorPayout: opciones.identificadorPayout,
+    proveedor: opciones.proveedor,
   });
 }
 
@@ -385,6 +390,14 @@ async function reconsultarInterno(payoutId: string, opciones: OpcionesReconsulta
   if (reserva.tipo !== "ok") return { r: { tipo: reserva.tipo }, ownerUid: reserva.ownerUid };
   const { payout, identificador, desdeCandidato, ownerUid } = reserva;
 
+  // Un identificador emitido por otro proveedor (mock vs Payku) no se consulta: falla cerrado.
+  // Payouts previos a T-60 sin `provider`: un id del mock (`mockpo_`) se reconoce por el prefijo.
+  const emisor = payout.provider ?? (payout.identificadorPayout?.startsWith("mockpo_") ? "mock" : undefined);
+  if (emisor !== undefined && emisor !== proveedor.nombre) {
+    await registrarAuditoria({ ownerUid, actor, accion: "payout.reconsultar", recurso, resultado: "rechazado", motivo: `verificacion_proveedor;origen=${motivoSeguro(origen)}` });
+    return { r: { tipo: "verificacion_fallida", motivo: "verificacion_proveedor" }, ownerUid };
+  }
+
   let consulta: Awaited<ReturnType<ConsultorPayout["consultarPayout"]>>;
   try {
     consulta = await proveedor.consultarPayout(identificador);
@@ -424,7 +437,7 @@ async function reconsultarInterno(payoutId: string, opciones: OpcionesReconsulta
     origen,
     reconsultadoEn: ahora,
     avisos,
-    ...(desdeCandidato ? { identificadorPayout: identificador } : {}),
+    ...(desdeCandidato ? { identificadorPayout: identificador, proveedor: proveedor.nombre } : {}),
   });
   return { r: { tipo: "procesado", resultado }, ownerUid };
 }

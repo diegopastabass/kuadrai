@@ -144,6 +144,7 @@ describe("aplicarEstadoPayout (público: solo transiciones del servidor)", () =>
     h.fs.sembrar("payouts", PP, payoutDoc({ estado: "reservado", identificadorPayout: undefined }));
     expect((await aplicarEstadoPayout(PP, "pending", "payku_aceptado", { identificadorPayout: "po777", origen: "crear" })).resultado).toBe("aplicado");
     expect(h.fs.leer("payouts", PP)).toMatchObject({ estado: "pending", identificadorPayout: "po777" });
+    expect(h.fs.leer("payouts", PP)!.provider).toBeUndefined();
     for (const destino of ["fallido", "incierto"] as const) {
       h.fs.sembrar("payouts", PP, payoutDoc({ estado: "reservado" }));
       expect((await aplicarEstadoPayout(PP, destino)).resultado).toBe("aplicado");
@@ -442,7 +443,31 @@ describe("reconsultarPayout", () => {
     vi.setSystemTime(T0 + 6000);
     const r = await reconsultarPayout(PP, { proveedor: consultor("success"), identificadorCandidato: "po555" });
     expect(r.tipo).toBe("procesado");
-    expect(h.fs.leer("payouts", PP)).toMatchObject({ estado: "success", identificadorPayout: "po555" });
+    expect(h.fs.leer("payouts", PP)).toMatchObject({ estado: "success", identificadorPayout: "po555", provider: "payku" });
+  });
+
+  it("el proveedor se guarda junto con el identificador y solo con él", async () => {
+    h.fs.sembrar("payouts", PP, payoutDoc({ estado: "reservado", identificadorPayout: undefined }));
+    await aplicarEstadoPayout(PP, "pending", "payku_creado", { identificadorPayout: "po888", proveedor: "mock", origen: "crear" });
+    expect(h.fs.leer("payouts", PP)).toMatchObject({ estado: "pending", identificadorPayout: "po888", provider: "mock" });
+    // Un identificador nuevo no pisa el guardado, y el proveedor tampoco.
+    await aplicarEstadoPayout(PP, "processing", "x", { identificadorPayout: "po999", proveedor: "payku" });
+    expect(h.fs.leer("payouts", PP)).toMatchObject({ identificadorPayout: "po888", provider: "mock" });
+  });
+
+  it("identificador de otro proveedor (mock vs Payku): no se consulta y falla cerrado", async () => {
+    h.fs.sembrar("payouts", PP, payoutDoc({ estado: "pending", provider: "mock" }));
+    const p = consultor("success");
+    expect(await reconsultarPayout(PP, { proveedor: p })).toEqual({ tipo: "verificacion_fallida", motivo: "verificacion_proveedor" });
+    expect(p.consultarPayout).not.toHaveBeenCalled();
+    expect(h.fs.leer("payouts", PP)!.estado).toBe("pending");
+    expect(acciones().at(-1)).toEqual(["payout.reconsultar", "rechazado", "verificacion_proveedor;origen=reconsulta"]);
+    // Legado sin provider con id del mock: también se rechaza ante Payku.
+    h.fs.sembrar("payouts", PP, payoutDoc({ estado: "pending", identificadorPayout: "mockpo_x", ultimaReconsultaEn: undefined }));
+    expect(await reconsultarPayout(PP, { proveedor: consultor("success") })).toEqual({ tipo: "verificacion_fallida", motivo: "verificacion_proveedor" });
+    // Mismo proveedor: consulta normal.
+    h.fs.sembrar("payouts", PP, payoutDoc({ estado: "pending", provider: "payku", ultimaReconsultaEn: undefined }));
+    expect((await reconsultarPayout(PP, { proveedor: consultor("processing") })).tipo).toBe("procesado");
   });
 
   it("reservado (caído entre el POST y pending): acepta la reconsulta con order verificado", async () => {

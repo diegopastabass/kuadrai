@@ -19,8 +19,9 @@ function exigirEntornoDePrueba(): void {
 /**
  * `KeyWrapper` con una KEK local en memoria (AES-256-GCM, formato `iv|tag|ct`).
  *
- * SOLO para emuladores, tests y CI. NUNCA en producción: ahí se usa `KmsKeyWrapper`
- * (Cloud KMS), donde la KEK nunca sale del KMS. El constructor se niega a correr en GCP
+ * SOLO para emuladores, tests y CI. NUNCA en producción: ahí se usa `EnvKeyWrapper`
+ * (KEK en Secret Manager / variable secreta, ADR-0009; Cloud KMS es el plan de migración).
+ * El constructor se niega a correr en GCP
  * sin emulador o fuera de test/emulador. Se importa desde `@kuadrai/crypto/testing`.
  */
 export class LocalKeyWrapper implements KeyWrapper {

@@ -531,9 +531,15 @@ async function auditarSuelto(entrada: EntradaAuditoria): Promise<boolean> {
 }
 
 /** Aplica el estado del flujo de creación; si Firestore falla, el `reservado` vencido pasa a `incierto` al reconsultar. */
-async function aplicarSeguro(uid: string, ppId: string, estado: "pending" | "fallido" | "incierto", motivo: string, identificadorPayout?: string): Promise<EstadoPagoWallet> {
+async function aplicarSeguro(
+  uid: string,
+  ppId: string,
+  estado: "pending" | "fallido" | "incierto",
+  motivo: string,
+  emitido?: { identificadorPayout: string; proveedor: PayoutProvider["nombre"] },
+): Promise<EstadoPagoWallet> {
   try {
-    const r = await aplicarEstadoPayout(ppId, estado, motivo, { actor: actorUsuario(uid), origen: "crear", ...(identificadorPayout ? { identificadorPayout } : {}) });
+    const r = await aplicarEstadoPayout(ppId, estado, motivo, { actor: actorUsuario(uid), origen: "crear", ...(emitido ?? {}) });
     if (r.resultado === "aplicado" || r.resultado === "sin_cambios" || r.resultado === "transicion_invalida") return r.estado;
     return r.resultado === "requiere_reconsulta" ? r.estado : "incierto";
   } catch (e) {
@@ -582,7 +588,7 @@ async function enviarPayout(uid: string, ctx: ContextoPago): Promise<EstadoPagoW
   // ---- POST a Payku (sandbox) o al mock. Una sola llamada.
   try {
     const creado = await proveedor.crearPayout(entrada);
-    const estado = await aplicarSeguro(uid, ppId, "pending", "payku_creado", creado.identificadorPayout);
+    const estado = await aplicarSeguro(uid, ppId, "pending", "payku_creado", { identificadorPayout: creado.identificadorPayout, proveedor: proveedor.nombre });
     await auditarSuelto(recursoOk("ok", `resultado=${estado}`));
     return estado;
   } catch (e) {
@@ -701,7 +707,7 @@ export async function reconsultarPagoWalletDeSesion(payoutId: unknown): Promise<
     // Solo demo: tras reiniciar el servidor el mock olvida sus payouts. Se re-registra
     // únicamente uno que Payku (mock) ya aceptó (tiene identificador): nunca uno sin POST.
     const guardado = parsear(PayoutSchema, await firestoreAdmin().collection(COLLECTIONS.payouts).doc(payoutId).get());
-    if (proveedor instanceof MockPayoutAdapter && guardado?.identificadorPayout) proveedor.registrarExistente({ order: payoutId, monto: guardado.monto });
+    if (proveedor instanceof MockPayoutAdapter && guardado?.identificadorPayout && guardado.provider !== "payku") proveedor.registrarExistente({ order: payoutId, monto: guardado.monto });
 
     const r = await reconsultarPayout(payoutId, { proveedor, actor: actorUsuario(uid), origen: "usuario" });
     if (r.tipo === "no_encontrado") return NO_ENCONTRADO;

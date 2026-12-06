@@ -12,7 +12,6 @@ import "server-only";
  * - Corregir categoría: regla propia en `expenseRules` (solo servidor) con
  *   auditoría `entender.regla_categoria` que lleva solo el código de categoría.
  */
-import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
   categorizarMovimientos,
@@ -37,7 +36,9 @@ import {
   type CategoriaMovimiento,
   type Charge,
 } from "@kuadrai/shared";
+import { blindIndex } from "@kuadrai/crypto";
 import { requerirSesion } from "@/lib/auth/session";
+import { pepperBlindIndex } from "@/lib/crypto/sealer";
 import { leerCabeza, registrarEnTransaccion } from "@/lib/audit/registrar";
 import { firestoreAdmin } from "@/lib/firebase/admin";
 import { evaluarLimite, mensajeEspera, type ReglaLimite } from "@/lib/data/documentos/limite";
@@ -140,9 +141,15 @@ function resolverMes(mes: unknown, hoy: string): string | null {
   return r.success && disponibles.includes(r.data) ? r.data : null;
 }
 
-/** Huella de una glosa para las reglas propias: sha256 de la clave normalizada (no se guarda la glosa). */
-export function claveRegla(claveGlosa: string): string {
-  return createHash("sha256").update(`expense-rule:v1:${claveGlosa}`).digest("hex");
+/**
+ * Huella de una glosa para las reglas propias: HMAC-SHA256 con el pepper de blind
+ * index (no se guarda la glosa). Sin pepper, quien leyera la colección podría
+ * probar glosas comunes ("Compra supermercado") y recuperarlas. Las reglas v1
+ * (sha256 sin pepper, solo datos de demo) dejan de calzar y se ignoran.
+ */
+export function claveRegla(uid: string, claveGlosa: string): string {
+  // Con el uid: la misma glosa da huellas distintas por usuario (no se cruzan cuentas).
+  return blindIndex(`expense-rule:v2:${uid}:${claveGlosa}`, pepperBlindIndex());
 }
 
 const idRegla = (uid: string, clave: string) => `${uid}_${clave}`;
@@ -158,12 +165,12 @@ async function leerReglasPropias(uid: string): Promise<Map<string, CategoriaMovi
   return mapa;
 }
 
-function buscadorDe(reglas: Map<string, CategoriaMovimiento>): BuscarReglaPropia | undefined {
+function buscadorDe(uid: string, reglas: Map<string, CategoriaMovimiento>): BuscarReglaPropia | undefined {
   if (reglas.size === 0) return undefined;
-  return (clave) => reglas.get(claveRegla(clave));
+  return (clave) => reglas.get(claveRegla(uid, clave));
 }
 
-function vistaMovimiento(m: MovimientoCategorizado): MovimientoVista {
+function vistaMovimiento(uid: string, m: MovimientoCategorizado): MovimientoVista {
   return {
     id: m.id,
     fecha: m.fecha,
@@ -175,7 +182,7 @@ function vistaMovimiento(m: MovimientoCategorizado): MovimientoVista {
     confianza: m.confianza,
     esOtros: m.esOtros,
     glosaSospechosa: m.glosaSospechosa,
-    claveRegla: claveRegla(m.claveGlosa),
+    claveRegla: claveRegla(uid, m.claveGlosa),
   };
 }
 
@@ -235,7 +242,7 @@ export async function obtenerGastos(o: OpcionesLectura = {}): Promise<ResultadoG
   const r = await leerMovimientos("gastos", o, (mes) => `${sumarMesesMes(mes, -1)}-01`);
   if (!r.ok) return r;
   const reglas = await leerReglasPropias(r.uid);
-  const { movimientos } = categorizarMovimientos(r.movimientos, buscadorDe(reglas));
+  const { movimientos } = categorizarMovimientos(r.movimientos, buscadorDe(r.uid, reglas));
   const resumen = resumirGastos(movimientos, r.mes);
   return {
     ok: true,
@@ -255,7 +262,7 @@ export async function obtenerGastos(o: OpcionesLectura = {}): Promise<ResultadoG
     movimientos: movimientos
       .filter((m) => m.fecha.startsWith(r.mes))
       .reverse()
-      .map(vistaMovimiento),
+      .map((m) => vistaMovimiento(r.uid, m)),
     fuente: fuenteDe(r.acceso),
   };
 }
@@ -278,7 +285,7 @@ export async function obtenerCartola(o: OpcionesLectura = {}): Promise<Resultado
     saldoFinal: r.saldoHoy === null ? null : r.saldoHoy - despues,
     desde,
     hasta,
-    reglaPropia: buscadorDe(reglas),
+    reglaPropia: buscadorDe(r.uid, reglas),
   });
   return {
     ok: true,

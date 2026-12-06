@@ -875,6 +875,7 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
     monto: montoHistorico,
     estado: "success",
     identificadorPayout: `mockpo_${ppHistorico}`,
+    provider: "mock",
     // Solo el hash de una firma (la firma real nunca se guarda); esta es sintética.
     firmaHash: createHash("sha256").update(`seed-firma-wallet:${ppHistorico}`).digest("hex"),
     ultimaReconsultaEn: t(diasHistorico),

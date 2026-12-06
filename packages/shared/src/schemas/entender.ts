@@ -27,8 +27,8 @@ export type CategoriaMovimiento = z.infer<typeof CategoriaMovimientoSchema>;
 
 /**
  * Regla propia de categorización (colección solo de servidor `expenseRules`).
- * No guarda la glosa: solo su huella (`claveRegla`, sha256 hex de la glosa
- * normalizada sin dígitos), así una cartola con nombres de terceros no queda
+ * No guarda la glosa: solo su huella (`claveRegla`, HMAC-SHA256 hex con el pepper
+ * de blind index sobre uid + glosa normalizada sin dígitos, v2 desde T-60), así una cartola con nombres de terceros no queda
  * copiada en otra colección. Id del documento: `{uid}_{claveRegla}`.
  */
 export const ReglaCategoriaSchema = DocBaseSchema.extend({

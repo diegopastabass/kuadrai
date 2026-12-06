@@ -4,6 +4,7 @@
  * encadenado) y el mock REAL de finanzas abiertas; solo se reemplazan sesión,
  * Admin SDK y `next/cache`.
  */
+import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { verificarCadena } from "@kuadrai/crypto";
 import { CARTOLA_DEMO } from "@kuadrai/integrations/open-finance";
@@ -22,6 +23,7 @@ vi.mock("@/lib/auth/session", () => ({
   },
 }));
 vi.mock("next/cache", () => ({ refresh: vi.fn(), revalidatePath: vi.fn() }));
+vi.mock("@/lib/crypto/sealer", () => ({ pepperBlindIndex: () => "pepper-de-test-entender-0123456789abcdef" }));
 
 const { obtenerGastos, obtenerCartola, obtenerDeudas, guardarCategoria, claveRegla, AccesoDenegado, LIMITE_LECTURA } = await import("./servidor");
 const { verMisGastos, verMiCartola, corregirCategoria } = await import("./acciones");
@@ -303,7 +305,12 @@ describe("corregir categoría", () => {
     expect(reglas).toHaveLength(1);
     expect(reglas[0]).toMatchObject({ ownerUid: YO, claveRegla: super_.claveRegla, categoria: "insumos" });
     expect(JSON.stringify(reglas).toLowerCase()).not.toContain("supermercado");
-    expect(super_.claveRegla).toBe(claveRegla(claveGlosa("Compra supermercado")));
+    expect(super_.claveRegla).toBe(claveRegla(YO, claveGlosa("Compra supermercado")));
+    // Con pepper (HMAC), no el sha256 adivinable de antes: sin el pepper no se puede probar glosas comunes.
+    const sinPepper = createHash("sha256").update(`expense-rule:v1:${claveGlosa("Compra supermercado")}`).digest("hex");
+    expect(super_.claveRegla).not.toBe(sinPepper);
+    // Y depende del usuario: la misma glosa no correlaciona cuentas.
+    expect(claveRegla(OTRA, claveGlosa("Compra supermercado"))).not.toBe(super_.claveRegla);
 
     const ev = eventos().find((e) => e.accion === "entender.regla_categoria")!;
     expect(ev.motivo).toBe("categoria=insumos;crear");
@@ -326,7 +333,7 @@ describe("corregir categoría", () => {
 
   it("las reglas de otra persona no se aplican", async () => {
     sembrar(consent(idOf(1)));
-    const clave = claveRegla(claveGlosa("Compra supermercado"));
+    const clave = claveRegla(YO, claveGlosa("Compra supermercado"));
     h.fs.sembrar("expenseRules", `${OTRA}_${clave}`, { id: `${OTRA}_${clave}`, ownerUid: OTRA, creadoEn: T0, actualizadoEn: T0, claveRegla: clave, categoria: "insumos" });
     // Un documento con mi uid en el campo pero bajo el id de otra persona tampoco.
     h.fs.sembrar("expenseRules", `${OTRA}_x`, { id: `${OTRA}_x`, ownerUid: YO, creadoEn: T0, actualizadoEn: T0, claveRegla: clave, categoria: "insumos" });
