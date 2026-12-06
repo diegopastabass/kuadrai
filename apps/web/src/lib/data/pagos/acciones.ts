@@ -57,7 +57,7 @@ export async function prepararPagos(): Promise<ResultadoPagos> {
   }
   for (const id of listosSinCobro) {
     const r = await prepararPagoDeCobro(sesion, id);
-    if (r.resultado === "cancelado") cambios++;
+    if (r.resultado === "cancelado" || r.resultado === "pagado") cambios++;
   }
   if (cambios > 0) refresh();
   if (cobros.length === 0) return { ok: true, mensaje: "No tienes cobros de tus prestadores esperando pago." };
@@ -74,5 +74,5 @@ export async function revisarPago(formData: FormData): Promise<void> {
   if (!r.success) return;
   if ((await consumirCupo(sesion.uid, "prepararPago", LIMITE_REVISAR_UNO)) > 0) return;
   const resultado = await prepararPagoDeCobro(sesion, r.data.chargeId);
-  if (resultado.resultado === "preparado" || resultado.resultado === "cancelado") refresh();
+  if (resultado.resultado === "preparado" || resultado.resultado === "cancelado" || resultado.resultado === "pagado") refresh();
 }

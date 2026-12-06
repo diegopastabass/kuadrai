@@ -312,6 +312,7 @@ describe("pagos preparados del seed (T-10c)", () => {
       cobros.map((c) => {
         const ev = evaluarPagoPreparado({
           cobro: c,
+          acumuladoDiarioDestinatario: 0,
           acuerdo,
           servicios,
           // chg-diego-001 (conciliado) consume rcpt-diego-001: una boleta respalda un solo cobro.

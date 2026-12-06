@@ -335,6 +335,106 @@ describe("prepararPagos", () => {
   });
 });
 
+describe("máximo diario por destinatario (mover-plata-cl §3)", () => {
+  /** Otro pago preparado de la pyme (de otro cobro) hacia `cobrador`. */
+  function sembrarPagoPrevio(id: string, o: { monto: number; estado: PreparedPayment["estado"]; cobrador?: string; actualizadoEn?: number }) {
+    h.fs.sembrar(COLLECTIONS.preparedPayments, id, {
+      ...doc(id, PYME, -1),
+      actualizadoEn: o.actualizadoEn ?? T0 - 3_600_000,
+      chargeId: `chg-${id}`,
+      cobradorId: o.cobrador ?? DIEGO,
+      monto: o.monto,
+      verificaciones: { serviciosConfirmados: true, documentoCalza: true, riesgoOk: true, dentroDeMandato: true, segundaAprobacion: "no_requerida" },
+      puntajeRiesgo: 0,
+      motivosBloqueo: [],
+      estado: o.estado,
+    });
+  }
+
+  it("lo listo hacia la misma persona más este cobro sobre $2.000.000: bloqueado, sin reserva y auditado", async () => {
+    sembrarBase();
+    sembrarMandato();
+    sembrarPagoPrevio("pp-a", { monto: 900_000, estado: "listo" });
+    sembrarPagoPrevio("pp-b", { monto: 900_000, estado: "listo" });
+    await prepararPagos();
+    expect(pago()).toMatchObject({ estado: "bloqueado", verificaciones: { dentroDeMandato: true } });
+    expect(pago()!.motivosBloqueo).toHaveLength(1);
+    expect(pago()!.motivosBloqueo[0]).toMatch(/máximo diario de \$2\.000\.000/);
+    expect(usado()).toBe(0);
+    expect(eventos(PYME)[0]!.motivo).toContain(";tope_diario");
+  });
+
+  it("cuenta lo pagado hoy, pero no lo pagado ayer, lo bloqueado, lo cancelado ni otros destinatarios", async () => {
+    sembrarBase();
+    sembrarMandato();
+    sembrarPagoPrevio("pp-ayer", { monto: 1_900_000, estado: "pagado_por_usuario", actualizadoEn: T0 - DIA });
+    sembrarPagoPrevio("pp-bloq", { monto: 1_900_000, estado: "bloqueado" });
+    sembrarPagoPrevio("pp-canc", { monto: 1_900_000, estado: "cancelado" });
+    sembrarPagoPrevio("pp-otro", { monto: 1_900_000, estado: "listo", cobrador: "u-otro-freelancer" });
+    sembrarPagoPrevio("pp-hoy", { monto: 2_000_000 - MONTO, estado: "pagado_por_usuario" });
+    await prepararPagos();
+    expect(pago()).toMatchObject({ estado: "listo", motivosBloqueo: [] });
+
+    // Un peso más pagado hoy y ya no pasa.
+    sembrarPagoPrevio("pp-hoy", { monto: 2_000_000 - MONTO + 1, estado: "pagado_por_usuario" });
+    pasar();
+    await prepararPagos();
+    expect(pago()).toMatchObject({ estado: "bloqueado" });
+    expect(usado()).toBe(0);
+  });
+
+  it("revisar de nuevo un pago listo no se cuenta a sí mismo", async () => {
+    sembrarBase();
+    sembrarMandato();
+    sembrarPagoPrevio("pp-a", { monto: 2_000_000 - MONTO, estado: "listo" });
+    await prepararPagos();
+    expect(pago()!.estado).toBe("listo");
+    pasar();
+    await prepararPagos();
+    expect(pago()!.estado).toBe("listo");
+    expect(usado()).toBe(MONTO);
+  });
+
+  it("cuando el cobro queda pagado, el pago listo pasa a pagado_por_usuario, conserva la reserva y no se vuelve a preparar", async () => {
+    sembrarBase();
+    sembrarMandato();
+    await prepararPagos();
+    expect(pago()!.estado).toBe("listo");
+    h.fs.sembrar(COLLECTIONS.charges, "chg-1", { ...h.fs.leer(COLLECTIONS.charges, "chg-1")!, estado: "pagado", pagadoEn: Date.now() });
+    pasar();
+    await prepararPagos();
+    expect(pago()).toMatchObject({ estado: "pagado_por_usuario", motivosBloqueo: [] });
+    expect(usado()).toBe(MONTO);
+    expect(eventos(PYME).map((e) => e.accion)).toEqual(["pago.preparar", "pago.pagado"]);
+    expect(cadenaOk(PYME)).toBe(true);
+
+    // Aunque el cobro vuelva a figurar por pagar, lo pagado queda fijo (no se sobrescribe ni deja de contar).
+    h.fs.sembrar(COLLECTIONS.charges, "chg-1", { ...h.fs.leer(COLLECTIONS.charges, "chg-1")!, estado: "enviado" });
+    pasar();
+    await revisarPago(formulario("chg-1"));
+    expect(pago()!.estado).toBe("pagado_por_usuario");
+    expect(eventos(PYME)).toHaveLength(2);
+  });
+
+  it("un pago ilegible hacia esa persona hace fallar cerrado", async () => {
+    sembrarBase();
+    sembrarMandato();
+    h.fs.sembrar(COLLECTIONS.preparedPayments, "pp-roto", { id: "pp-roto", ownerUid: PYME, cobradorId: DIEGO, monto: "mucho" });
+    await prepararPagos();
+    expect(pago()).toMatchObject({ estado: "bloqueado" });
+    expect(pago()!.motivosBloqueo.join(" ")).toMatch(/cuánto llevas pagado hoy/);
+  });
+
+  it("si hay más pagos hacia esa persona de los que se pueden leer, falla cerrado", async () => {
+    sembrarBase();
+    sembrarMandato();
+    for (let i = 0; i < 200; i++) sembrarPagoPrevio(`pp-x${i}`, { monto: 1, estado: "bloqueado" });
+    await prepararPagos();
+    expect(pago()).toMatchObject({ estado: "bloqueado" });
+    expect(pago()!.motivosBloqueo.join(" ")).toMatch(/cuánto llevas pagado hoy/);
+  });
+});
+
 describe("pyme ajena", () => {
   it("no ve ni prepara cobros de acuerdos de otra pyme; el intento se audita en su propia cadena", async () => {
     sembrarBase();

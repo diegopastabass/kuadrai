@@ -11,6 +11,10 @@ import type { MotivoRechazo, verificarMandato } from "../mandatos/verificar";
  * 4. dentro de un mandato vigente con firma válida (`verificarMandato`),
  * 5. segunda aprobación sobre $300.000 (skill mover-plata-cl).
  *
+ * Además, condiciones del cobro mismo: máximo por operación y máximo diario por
+ * destinatario (skill mover-plata-cl §3): lo listo y lo pagado hoy hacia la
+ * misma persona más este cobro no puede pasar el tope.
+ *
  * Cada verificación bloquea por separado. kuadrAI no ejecuta el pago: aquí no
  * hay nada que pague ni transfiera. Montos en enteros CLP.
  */
@@ -19,6 +23,8 @@ import type { MotivoRechazo, verificarMandato } from "../mandatos/verificar";
 export const UMBRALES_PAGO = {
   /** Sobre esto, rechazo (máximo por operación). */
   maximoPorOperacion: 1_000_000,
+  /** Sobre esto, rechazo: suma del día hacia un mismo destinatario (listos + pagados hoy + este). */
+  maximoDiarioPorDestinatario: 2_000_000,
   /** Sobre esto (estricto), segunda aprobación o reautenticación reciente. */
   segundaAprobacion: 300_000,
   /** Reautenticación "reciente" para la segunda aprobación. */
@@ -43,6 +49,13 @@ export const PUNTOS_RIESGO = {
 
 export interface EntradaEvaluacion {
   cobro: Pick<Charge, "estado" | "monto" | "url">;
+  /**
+   * Monto ya comprometido hoy con el mismo destinatario, SIN este cobro: pagos
+   * preparados "listo" (aún pagables) más los pagados por el usuario hoy (hora de
+   * Santiago). Lo calcula el servidor en la misma transacción. Un valor inválido
+   * bloquea (falla cerrado).
+   */
+  acumuladoDiarioDestinatario: number;
   /** Solo el estado: líquido o bruto lo decide la boleta (`conRetencion`), no el acuerdo. */
   acuerdo: Pick<Agreement, "estado">;
   /**
@@ -122,6 +135,15 @@ export function evaluarPagoPreparado(e: EntradaEvaluacion): ResultadoEvaluacion 
   if (!montoValido) motivos.push("El monto del cobro no es válido.");
   else if (monto > UMBRALES_PAGO.maximoPorOperacion) {
     motivos.push(`El cobro supera el máximo por pago de kuadrAI (${pesos(UMBRALES_PAGO.maximoPorOperacion)}).`);
+  }
+  const acumulado = e.acumuladoDiarioDestinatario;
+  if (!Number.isSafeInteger(acumulado) || acumulado < 0) {
+    motivos.push("No pudimos calcular cuánto llevas pagado hoy a esta persona. Inténtalo de nuevo más tarde.");
+  } else if (montoValido && acumulado + monto > UMBRALES_PAGO.maximoDiarioPorDestinatario) {
+    const disponible = Math.max(0, UMBRALES_PAGO.maximoDiarioPorDestinatario - acumulado);
+    motivos.push(
+      `Con este cobro pasarías el máximo diario de ${pesos(UMBRALES_PAGO.maximoDiarioPorDestinatario)} hacia esta persona (hoy llevas ${pesos(acumulado)} listos o pagados; quedan ${pesos(disponible)}).`,
+    );
   }
   if (!ESTADOS_PAGABLES.has(e.cobro.estado)) motivos.push("Este cobro ya no está esperando pago.");
   if (!urlDePagoPermitida(e.cobro.url, { permitirHostMock: e.permitirHostMock })) motivos.push("El cobro no tiene un link de pago seguro de Payku.");

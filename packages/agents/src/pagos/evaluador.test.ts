@@ -17,6 +17,7 @@ const op = { tipo: "aceptar_cobro" as const, contraparteId: "seed-diego", monto:
 function base(): EntradaEvaluacion {
   return {
     cobro: { estado: "enviado", monto: 216_112, url: "https://des.payku.cl/c/abc" },
+    acumuladoDiarioDestinatario: 0,
     acuerdo: { estado: "activo" },
     servicios: [
       { fecha: "2026-11-24", estado: "confirmado", confirmadoPorCliente: true },
@@ -262,5 +263,43 @@ describe("evaluarPagoPreparado", () => {
       e.riesgo = { retencionActiva: false, alertasAbiertas: 0, senales: Array.from({ length: 20 }, (_, i) => ({ codigo: `s${i}`, puntos: 5, descripcion: "Señal de riesgo de prueba con una descripción larga." })) };
       for (const m of evaluarPagoPreparado(e).motivosBloqueo) expect(m.length).toBeLessThanOrEqual(300);
     });
+  });
+});
+
+describe("máximo diario por destinatario (mover-plata-cl §3)", () => {
+  const tope = UMBRALES_PAGO.maximoDiarioPorDestinatario;
+
+  it("el tope es $2.000.000", () => {
+    expect(tope).toBe(2_000_000);
+  });
+
+  it("justo en el tope queda listo", () => {
+    const e = base();
+    e.acumuladoDiarioDestinatario = tope - e.cobro.monto;
+    expect(evaluarPagoPreparado(e).estado).toBe("listo");
+  });
+
+  it("un peso sobre el tope bloquea, explica lo que queda y no toca las verificaciones", () => {
+    const e = base();
+    e.acumuladoDiarioDestinatario = tope - e.cobro.monto + 1;
+    const r = evaluarPagoPreparado(e);
+    expect(r.estado).toBe("bloqueado");
+    expect(r.verificaciones).toMatchObject({ serviciosConfirmados: true, documentoCalza: true, riesgoOk: true, dentroDeMandato: true });
+    expect(r.motivosBloqueo).toHaveLength(1);
+    expect(r.motivosBloqueo[0]).toMatch(/máximo diario/);
+  });
+
+  it("muchos pagos chicos a la misma persona no pasan el tope", () => {
+    const e = base();
+    e.acumuladoDiarioDestinatario = 9 * e.cobro.monto; // 1.944.999 + 216.112 > 2.000.000
+    expect(evaluarPagoPreparado(e).estado).toBe("bloqueado");
+  });
+
+  it.each([[-1], [1.5], [Number.NaN], [Number.MAX_SAFE_INTEGER + 1]])("acumulado inválido (%s) falla cerrado", (n) => {
+    const e = base();
+    e.acumuladoDiarioDestinatario = n;
+    const r = evaluarPagoPreparado(e);
+    expect(r.estado).toBe("bloqueado");
+    expect(r.motivosBloqueo.join(" ")).toMatch(/cuánto llevas pagado hoy/);
   });
 });

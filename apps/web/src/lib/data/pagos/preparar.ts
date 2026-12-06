@@ -18,6 +18,15 @@ import "server-only";
  * que lo cubre; si deja de estar listo (o pasa a otro mandato), la reserva se
  * libera. Si el cobro se anula, rechaza o reembolsa, el pago listo pasa a
  * "cancelado", se libera la reserva y se audita (`pago.cancelar`).
+ *
+ * Máximo diario por destinatario (skill mover-plata-cl §3): en la misma
+ * transacción se suma lo ya comprometido con el freelancer (pagos "listo", que
+ * siguen pagables, más los "pagado_por_usuario" de hoy en Santiago; un pago
+ * listo pasa a "pagado_por_usuario" cuando su cobro queda pagado) y el
+ * evaluador rechaza si con este cobro se pasa del tope. Si hay más pagos de los
+ * que se pueden leer, falla cerrado. La consulta va dentro de la transacción,
+ * así que dos preparaciones simultáneas hacia la misma persona no se cuentan
+ * en paralelo sin conflicto.
  */
 import type { Transaction } from "firebase-admin/firestore";
 import {
@@ -43,7 +52,7 @@ import { enPlataforma } from "@/lib/firebase/entorno";
 import { hayRetencionActivaEnTransaccion } from "@/lib/data/alertas/consultas";
 import { hoySantiago } from "@/lib/data/finanzas-abiertas/vigencia";
 import { firmaMandatoValida } from "@/lib/data/mandatos/firma";
-import { evaluarPagoPreparado, PUNTOS_RIESGO, type SenalRiesgo } from "./agentes";
+import { evaluarPagoPreparado, PUNTOS_RIESGO, UMBRALES_PAGO, type SenalRiesgo } from "./agentes";
 
 export const RUTA_PAGOS = "/pagos";
 
@@ -60,7 +69,21 @@ const ESTADOS_PAGADOS: ReadonlySet<Charge["estado"]> = new Set(["pagado", "conci
 /** Estados de pago preparado que consumen su boleta. */
 const PAGOS_QUE_OCUPAN: ReadonlySet<PreparedPayment["estado"]> = new Set(["listo", "pagado_por_usuario"]);
 
-const LIMITE = { servicios: 1000, confirmaciones: 200, boletas: 100, cobros: 100, mandatos: 200, alertas: 5, pagos: 500 } as const;
+/**
+ * Monto ya comprometido hoy con un destinatario, sin el pago `excluirId`: los
+ * "listo" cuentan siempre (se pueden pagar hoy) y los "pagado_por_usuario" solo
+ * si se marcaron hoy (Santiago). Exportada para tests.
+ */
+export function acumuladoDiario(pagos: readonly PreparedPayment[], cobradorId: string, excluirId: string, hoy: string): number {
+  let total = 0;
+  for (const p of pagos) {
+    if (p.id === excluirId || p.cobradorId !== cobradorId) continue;
+    if (p.estado === "listo" || (p.estado === "pagado_por_usuario" && hoySantiago(new Date(p.actualizadoEn)) === hoy)) total += p.monto;
+  }
+  return total;
+}
+
+const LIMITE = { servicios: 1000, confirmaciones: 200, boletas: 100, cobros: 100, mandatos: 200, alertas: 5, pagos: 500, pagosDestinatario: 200 } as const;
 const VENTANA_DUPLICADO_MS = 72 * 3_600_000;
 /** Estados de un cobro que cuentan para "posible duplicado". */
 const ESTADOS_DUPLICADO: ReadonlySet<Charge["estado"]> = new Set(["enviado", "pendiente", "pagado", "conciliado"]);
@@ -69,6 +92,7 @@ export type ResultadoPreparacion =
   | { resultado: "preparado"; estado: "listo" | "bloqueado" }
   | { resultado: "sin_cambios"; estado: "listo" | "bloqueado" }
   | { resultado: "cancelado" }
+  | { resultado: "pagado" }
   | { resultado: "omitido" }
   | { resultado: "no_encontrado" };
 
@@ -173,7 +197,30 @@ export async function prepararPagoDeCobro(sesion: Sesion, chargeId: string): Pro
     const prevP = ppSnap.exists ? PreparedPaymentSchema.safeParse({ ...ppSnap.data(), id: ppId }) : null;
     const prev = prevP?.success ? prevP.data : null;
 
+    // Ya pagado: queda fijo (no se vuelve a preparar ni cambia su día en el tope diario).
+    if (prev?.estado === "pagado_por_usuario") return { resultado: "omitido" };
+
     if (!ESTADOS_POR_PAGAR.has(cobro.estado)) {
+      // Cobro pagado o conciliado con un pago listo: pasa a "pagado_por_usuario" (la
+      // reserva del mandato queda consumida) y deja de contar como pendiente en el tope.
+      if (ESTADOS_PAGADOS.has(cobro.estado) && prev?.estado === "listo") {
+        const cabeza = await leerCabeza(tx, uid);
+        tx.set(ppRef, PreparedPaymentSchema.parse({ ...prev, actualizadoEn: ahora, estado: "pagado_por_usuario", motivosBloqueo: [] } satisfies PreparedPayment));
+        registrarEnTransaccion(
+          tx,
+          {
+            ownerUid: uid,
+            actor: { tipo: "sistema", id: "pagos" },
+            accion: "pago.pagado",
+            recurso: { coleccion: COLLECTIONS.preparedPayments, id: ppId },
+            resultado: "ok",
+            motivo: `estadoCobro=${cobro.estado}`,
+            ...(prev.mandateId ? { mandateId: prev.mandateId } : {}),
+          },
+          cabeza,
+        );
+        return { resultado: "pagado" };
+      }
       // Cobro anulado, rechazado o reembolsado con un pago listo: se cancela y se libera la reserva.
       if (!ESTADOS_CANCELAN.has(cobro.estado) || prev?.estado !== "listo") return { resultado: "omitido" };
       const mSnap = prev.mandateId ? await tx.get(col(COLLECTIONS.mandates).doc(prev.mandateId)) : null;
@@ -252,6 +299,21 @@ export async function prepararPagoDeCobro(sesion: Sesion, chargeId: string): Pro
       const p = PreparedPaymentSchema.safeParse({ ...d.data(), id: d.id });
       if (p.success && p.data.ownerUid === uid) pagos.push(p.data);
     }
+    // ---- Máximo diario por destinatario: pagos de la pyme hacia este freelancer.
+    const haciaSnap = await tx.get(
+      col(COLLECTIONS.preparedPayments).where("ownerUid", "==", uid).where("cobradorId", "==", freelancer).limit(LIMITE.pagosDestinatario),
+    );
+    const haciaDestinatario: PreparedPayment[] = [];
+    let ilegibles = 0;
+    for (const d of haciaSnap.docs) {
+      const p = PreparedPaymentSchema.safeParse({ ...d.data(), id: d.id });
+      if (p.success && p.data.ownerUid === uid) haciaDestinatario.push(p.data);
+      else if (d.id !== ppId) ilegibles++;
+    }
+    // Lista truncada o con pagos ilegibles: no sabemos cuánto va hoy → -1 hace que el evaluador bloquee.
+    const acumuladoDiarioDestinatario =
+      haciaSnap.size >= LIMITE.pagosDestinatario || ilegibles > 0 ? -1 : acumuladoDiario(haciaDestinatario, freelancer, ppId, hoy);
+
     const ocupadas = boletasOcupadas(cobro.id, boletas, pagos, otros.filter((c) => ESTADOS_PAGADOS.has(c.estado)));
     const libres = boletas.filter((r) => !ocupadas.has(r.id));
     const boleta = elegirBoleta(libres, cobro);
@@ -299,6 +361,7 @@ export async function prepararPagoDeCobro(sesion: Sesion, chargeId: string): Pro
     // ---- Evaluador puro.
     const ev = evaluarPagoPreparado({
       cobro,
+      acumuladoDiarioDestinatario,
       acuerdo,
       servicios,
       boleta,
@@ -352,6 +415,7 @@ export async function prepararPagoDeCobro(sesion: Sesion, chargeId: string): Pro
         motivo:
           `estado=${ev.estado};servicios=${+v.serviciosConfirmados};documento=${+v.documentoCalza};riesgo=${+v.riesgoOk};mandato=${+v.dentroDeMandato};segunda=${v.segundaAprobacion};puntaje=${ev.puntajeRiesgo}` +
           (boletaOcupada ? ";boleta_ocupada" : "") +
+          (acumuladoDiarioDestinatario < 0 || acumuladoDiarioDestinatario + cobro.monto > UMBRALES_PAGO.maximoDiarioPorDestinatario ? ";tope_diario" : "") +
           (retencionActiva ? ";retencion_activa" : "") +
           (elegido && !elegido.firmaValida ? ";firma_invalida" : "") +
           (elegido && !elegido.verificacion.ok ? `;mandato_rechazo=${elegido.verificacion.motivos.join(",")}` : ""),
