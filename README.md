@@ -127,7 +127,11 @@ El diagrama muestra la arquitectura objetivo del MVP. El avance de cada pieza es
 | Security Rules de Firestore y Storage (*deny-by-default*) | Implementado, con tests |
 | Cifrado de campos (AES-256-GCM), índice ciego y auditoría encadenada | Implementado con llave de prueba; falta Cloud KMS |
 | Contratos de agentes, registro de herramientas y mandatos | Implementado en `packages/agents` |
-| Adaptadores de Payku, SII y finanzas abiertas | Puertos definidos; adaptadores en construcción |
+| Cobros con Payku (PayIn) y webhook firmado por cobro con reconsulta | Implementado; en emuladores corre con el adaptador de prueba |
+| Documentos SII: conector de prueba, importación del RCV y consentimiento | Implementado, sin conexión real al SII (sin clave ni scraping) |
+| Servicios a honorarios: acuerdos y registro de días | Implementado |
+| Finanzas abiertas: consentimiento y lectura de prueba | Implementado con datos de demostración (sandbox de la CMF pendiente) |
+| Tests unitarios de la capa de servidor (Firestore en memoria) | Implementado |
 | Orquestador en Cloud Functions y modelo de lenguaje | Pendiente |
 | Despliegue en App Hosting y App Check | Pendiente ([guía](docs/setup-gcp.md)) |
 
