@@ -6,7 +6,9 @@ import { Stack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
 import { fechaLegible } from "@/lib/data/honorarios/reglas";
+import type { EstadoCobroBoleta } from "@/lib/data/honorarios/cobro-boleta-servidor";
 import { BotonCruzar } from "./boton-cruzar";
+import { CobrarBoleta } from "./cobrar-boleta";
 
 const CRUCE: Record<NonNullable<Receipt["cruce"]>["estado"] | "pendiente", { label: string; color: "gray" | "green" | "red" | "yellow" }> = {
   pendiente: { label: "• Sin cruzar", color: "gray" },
@@ -19,7 +21,18 @@ const CRUCE: Record<NonNullable<Receipt["cruce"]>["estado"] | "pendiente", { lab
  * Boletas del acuerdo (y las que aún no tienen acuerdo) con su cruce contra lo
  * confirmado: cada diferencia con el monto exacto.
  */
-export function BoletasAcuerdo({ agreementId, boletas, requiereBte }: { agreementId: string; boletas: Receipt[]; requiereBte: boolean }) {
+export function BoletasAcuerdo({
+  agreementId,
+  boletas,
+  requiereBte,
+  cobros = {},
+}: {
+  agreementId: string;
+  boletas: Receipt[];
+  requiereBte: boolean;
+  /** receiptId → si se puede cobrar o qué cobro tiene (solo boletas del acuerdo). */
+  cobros?: Record<string, EstadoCobroBoleta>;
+}) {
   return (
     <Stack as="section" gap={3} aria-labelledby="titulo-boletas">
       <Stack gap={1}>
@@ -27,7 +40,7 @@ export function BoletasAcuerdo({ agreementId, boletas, requiereBte }: { agreemen
           Boletas y cruce
         </Heading>
         <Text type="supporting">
-          Cruzamos la boleta con los días que tu cliente confirmó: cantidad, monto, período y retención del año.
+          Cruzamos la boleta con los días que tu cliente confirmó: cantidad, monto, período y retención del año. Si calza, la cobras desde aquí.
           {requiereBte ? " Este acuerdo requiere BTE: la emite y la retiene tu cliente." : ""}
         </Text>
       </Stack>
@@ -64,6 +77,7 @@ export function BoletasAcuerdo({ agreementId, boletas, requiereBte }: { agreemen
                         ))}
                       </List>
                     ) : null}
+                    {!vincular && cobros[b.id] ? <CobrarBoleta agreementId={agreementId} receiptId={b.id} folio={b.folio} estado={cobros[b.id]!} /> : null}
                   </Stack>
                 }
                 endContent={<BotonCruzar receiptId={b.id} folio={b.folio} vincular={vincular} />}

@@ -8,6 +8,7 @@ import { Stack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { requerirSesion } from "@/lib/auth/session";
 import { listarConfirmaciones } from "@/lib/data/confirmaciones/consultas";
+import { estadoCobroDeBoletas } from "@/lib/data/honorarios/cobro-boleta-servidor";
 import { listarBoletasParaAcuerdo, listarContrapartes, listarRegistros, obtenerAcuerdo } from "@/lib/data/honorarios/consultas";
 import { calcularMontoRegistro, hoyEnChile, resumenAcuerdo } from "@/lib/data/honorarios/reglas";
 import { AvisoLaboral } from "../_componentes/aviso-laboral";
@@ -41,11 +42,12 @@ async function DetalleAcuerdo({ params }: { params: Promise<{ id: string }> }) {
   const sesion = await requerirSesion(`/honorarios/${encodeURIComponent(id)}`);
   const acuerdo = await obtenerAcuerdo(sesion.uid, id);
   if (!acuerdo) notFound();
-  const [registros, contrapartes, confirmaciones, boletas] = await Promise.all([
+  const [registros, contrapartes, confirmaciones, boletas, cobrosBoletas] = await Promise.all([
     listarRegistros(sesion.uid, acuerdo.id),
     listarContrapartes(sesion.uid),
     listarConfirmaciones(sesion.uid, acuerdo.id),
     listarBoletasParaAcuerdo(sesion.uid, acuerdo.id),
+    estadoCobroDeBoletas(sesion.uid, acuerdo.id),
   ]);
   const esFreelancer = acuerdo.freelancerUid === sesion.uid && sesion.roles.includes("freelancer");
   const enviables: RegistroEnviable[] = registros
@@ -112,7 +114,7 @@ async function DetalleAcuerdo({ params }: { params: Promise<{ id: string }> }) {
 
       <LinksCliente confirmaciones={confirmaciones} />
 
-      {esFreelancer ? <BoletasAcuerdo agreementId={acuerdo.id} boletas={boletas} requiereBte={acuerdo.requiereBte} /> : null}
+      {esFreelancer ? <BoletasAcuerdo agreementId={acuerdo.id} boletas={boletas} requiereBte={acuerdo.requiereBte} cobros={cobrosBoletas} /> : null}
 
       {sesion.roles.includes("pyme") ? <AvisoLaboral /> : null}
     </Stack>
