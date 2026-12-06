@@ -49,6 +49,7 @@
 | 2026-12-06 | T-18/19 | d3d52ca | Confirmación por link de un solo uso y cruce de boleta (sin período, proyecto, BTE, tasa por año) | auditor OK; domain-cl-tax BLOQUEA → OK; `pnpm verify` 1331 + 118 |
 | 2026-12-06 | ADR-0008 | (este) | PayOut de la wallet solo en sandbox con firma humana y datos bancarios AES-256-GCM; contratos `payoutAccounts`/`payouts`/`idempotency` (solo servidor) y `authTimeS` en la sesión | Decisión del líder |
 | 2026-12-06 | Ronda 3 | 9f5e27d, d1469a0, (este) | Auditoría ronda 3: I-1 máximo diario $2.000.000 por destinatario en pagos preparados (falla cerrado, pago listo → pagado_por_usuario al pagarse); I-2 reglas de colecciones solo de servidor con get/list/set; fiado descuenta el link en creación; venta por chat no repite cobro con una reserva vencida; aviso de link activo en conciliación | payments-risk OK (4 hallazgos corregidos), security-review sin hallazgos, 1351 unit; reglas sin correr en local (sin Java) |
+| 2026-12-06 | Equipo | (este) | Reparto en `AGENTS.md`: carril D (frontend, Diego) y carril B (lógica de negocio, Ricardo) en paralelo sobre `main`, con contrato primero y carpetas por dueño | Acordado con el equipo |
 
 ## Estado de la Fase 0
 

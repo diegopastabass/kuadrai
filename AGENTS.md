@@ -68,6 +68,21 @@ Estructura (de `docs/specs/mvp/design.md`): `apps/web`, `packages/{agents,shared
 
 Carriles: **A** plataforma/seguridad · **B** SII/conciliación/Payku · **C** honorarios + copiloto tributario · **D** diseño/frontend.
 
+### Reparto actual (desde el 2026-12-06): carriles D y B en paralelo sobre `main`
+
+| Carril | Quién | Carpetas que le pertenecen |
+|---|---|---|
+| **D: frontend** | Diego | `apps/web/src/app/**` (páginas, layouts y componentes de cliente), `apps/web/src/components/**`, `apps/web/src/themes/**`, `apps/web/src/styles/**`, `brand/**` y los textos de la interfaz |
+| **B: lógica de negocio** | Ricardo | `apps/web/src/lib/**` (data, auth, audit, firebase), `apps/web/src/proxy.ts`, `packages/**`, `functions/**`, `firestore.rules`, `storage.rules`, `firestore.indexes.json`, `tests/rules/**` y `harness/**` |
+
+Mientras el equipo sean dos personas, B absorbe también A y C: todo lo que no es interfaz.
+
+- **Sin ramas por capa.** Los dos trabajan en `main` (sección anterior). Si una tarea necesita rama, que sea corta y por funcionalidad, e integrada el mismo día.
+- **Primero el contrato.** Por cada funcionalidad, B publica primero la firma de las Server Actions y consultas y los tipos de vista (`lib/data/<módulo>/esquemas.ts` o `tipos.ts`, más una nota en `docs/` si hace falta, como `docs/wallet-frontend.md`). D construye contra esa firma, con datos del seed o un stub mientras la lógica no esté. D no cambia la firma: si necesita otra cosa, se la pide a B.
+- **Cada uno en sus carpetas.** B solo edita pantallas de `app/**` para dejar funcionando una acción nueva con un diseño básico, y avisa a D para el rediseño. D no edita `lib/**` ni `packages/**`.
+- **Un solo dueño para lo compartido.** `packages/shared` y las reglas de Firestore son de B.
+- **Integrar seguido.** `git pull --rebase` antes de cada push, y commits chicos y frecuentes.
+
 ## Autonomía: cuándo consultar al líder
 
 Avanza sin preguntar en todo lo reversible (código, commits con verify verde, dependencias justificadas en el commit, refactors, seeds, tests). Dudas menores → decide, anota en `PROGRESS.md` (o ADR si es técnica) y sigue.
