@@ -572,6 +572,72 @@ describe("cobro anulado con un pago listo", () => {
   });
 });
 
+describe("PayOut en curso o hecho (ADR-0008): no se vuelve a preparar ni se cancela", () => {
+  const sembrarPayout = (estado: string) =>
+    h.fs.sembrar(COLLECTIONS.payouts, "pp-chg-1", {
+      ...doc("pp-chg-1", PYME, 0),
+      preparedPaymentId: "pp-chg-1",
+      chargeId: "chg-1",
+      cobradorId: DIEGO,
+      payoutAccountId: "pa-1",
+      monto: MONTO,
+      estado,
+      firmaHash: "a".repeat(64),
+    });
+
+  it.each(["reservado", "pending", "processing", "incierto", "success", "banking_error"])("payout %s: omitido, sin cancelar ni liberar", async (estado) => {
+    sembrarBase();
+    sembrarMandato();
+    await prepararPagos();
+    expect(pago()).toMatchObject({ estado: "listo" });
+    sembrarPayout(estado);
+    h.fs.sembrar(COLLECTIONS.charges, "chg-1", { ...h.fs.leer(COLLECTIONS.charges, "chg-1")!, estado: "anulado" });
+    const antes = eventos(PYME).length;
+    pasar();
+    await prepararPagos();
+    expect(pago()).toMatchObject({ estado: "listo" });
+    expect(usado()).toBe(MONTO);
+    expect(eventos(PYME)).toHaveLength(antes);
+  });
+
+  it("payout en curso con el cobro aún por pagar: no se reescribe el pago", async () => {
+    sembrarBase();
+    sembrarMandato();
+    await prepararPagos();
+    sembrarPayout("processing");
+    const escrituras = h.fs.escriturasEn(COLLECTIONS.preparedPayments).length;
+    h.fs.sembrar(COLLECTIONS.mandates, "mdt-1", { ...h.fs.leer(COLLECTIONS.mandates, "mdt-1")!, estado: "revocado" });
+    pasar();
+    await prepararPagos();
+    expect(h.fs.escriturasEn(COLLECTIONS.preparedPayments)).toHaveLength(escrituras);
+    expect(pago()).toMatchObject({ estado: "listo" });
+  });
+
+  it("payout fallido: el flujo normal sigue (el cobro anulado cancela el pago)", async () => {
+    sembrarBase();
+    sembrarMandato();
+    await prepararPagos();
+    sembrarPayout("fallido");
+    h.fs.sembrar(COLLECTIONS.charges, "chg-1", { ...h.fs.leer(COLLECTIONS.charges, "chg-1")!, estado: "anulado" });
+    pasar();
+    await prepararPagos();
+    expect(pago()).toMatchObject({ estado: "cancelado" });
+    expect(usado()).toBe(0);
+  });
+
+  it("pago ya pagado_por_usuario con el cobro por pagar: omitido", async () => {
+    sembrarBase();
+    sembrarMandato();
+    await prepararPagos();
+    h.fs.sembrar(COLLECTIONS.preparedPayments, "pp-chg-1", { ...pago()!, estado: "pagado_por_usuario" });
+    const escrituras = h.fs.escriturasEn(COLLECTIONS.preparedPayments).length;
+    pasar();
+    await prepararPagos();
+    expect(pago()).toMatchObject({ estado: "pagado_por_usuario" });
+    expect(h.fs.escriturasEn(COLLECTIONS.preparedPayments)).toHaveLength(escrituras);
+  });
+});
+
 describe("URL de pago", () => {
   afterEach(() => {
     delete process.env.K_SERVICE;

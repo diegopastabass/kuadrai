@@ -61,7 +61,7 @@ export const PayoutSchema = DocBaseSchema.extend({
   /** uid del receptor (freelancer). */
   cobradorId: IdSchema,
   payoutAccountId: IdSchema,
-  monto: ClpPositivoSchema,
+  monto: ClpPositivoSchema.positive(),
   estado: EstadoPayoutSchema,
   /** `identifier_payout` de Payku, para reconsultar con `GET /api/payoutv3/{id}`. */
   identificadorPayout: z.string().max(80).optional(),

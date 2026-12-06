@@ -27,6 +27,9 @@ import "server-only";
  * que se pueden leer, falla cerrado. La consulta va dentro de la transacción,
  * así que dos preparaciones simultáneas hacia la misma persona no se cuentan
  * en paralelo sin conflicto.
+ *
+ * PayOut (ADR-0008): si existe `payouts/{ppId}` en un estado distinto de
+ * "fallido", el pago devuelve "omitido" (no se prepara de nuevo ni se cancela).
  */
 import type { Transaction } from "firebase-admin/firestore";
 import {
@@ -199,6 +202,12 @@ export async function prepararPagoDeCobro(sesion: Sesion, chargeId: string): Pro
 
     // Ya pagado: queda fijo (no se vuelve a preparar ni cambia su día en el tope diario).
     if (prev?.estado === "pagado_por_usuario") return { resultado: "omitido" };
+
+    // PayOut en curso o hecho (ADR-0008): mientras exista `payouts/{ppId}` que no sea
+    // "fallido", el pago no se vuelve a preparar ni se cancela (evita el pago doble).
+    // Un doc ilegible igual cuenta (falla cerrado).
+    const payoutSnap = await tx.get(col(COLLECTIONS.payouts).doc(ppId));
+    if (payoutSnap.exists && payoutSnap.get("estado") !== "fallido") return { resultado: "omitido" };
 
     if (!ESTADOS_POR_PAGAR.has(cobro.estado)) {
       // Cobro pagado o conciliado con un pago listo: pasa a "pagado_por_usuario" (la
