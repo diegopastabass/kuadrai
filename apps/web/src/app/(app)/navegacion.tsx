@@ -4,6 +4,7 @@ import { Stack } from "@astryxdesign/core/Stack";
 /** Áreas de la app (una por tarea de W2). Agregar aquí cada área nueva (archivo del líder). */
 const AREAS = [
   { href: "/dashboard", etiqueta: "Inicio" },
+  { href: "/mis-cuentas", etiqueta: "Mis cuentas" },
   { href: "/documentos", etiqueta: "Documentos SII" },
   { href: "/cobros", etiqueta: "Cobros" },
   { href: "/honorarios", etiqueta: "Honorarios" },

@@ -36,6 +36,9 @@
 | 2026-12-06 | T-16/17 | bb77393 | Acuerdos y registro de servicio; Zod strict, ids sin "/", texto sin control/bidi, BTE falla cerrado, rechazos auditados | auditor OK + observaciones, 50 tests |
 | 2026-12-06 | T-08/09 | 9b89a48 | SII mock, importación RCV (defensa CSV con control/invisibles), `/documentos`, rate limit | auditor OK + observaciones, 52 tests |
 | 2026-12-06 | T-10a/b | 28e4ace | Payku PayIn + webhook firmado por cobro, mock solo en emulador, cooldown + "Actualizar estado", reembolsos, rate limit | payments-risk y auditor BLOQUEA → OK, 114 tests |
+| 2026-12-06 | Tests | a6a8383 | Firestore en memoria (transacciones, auditoría real), alias `@/`, cobertura v8 | 7 tests del doble |
+| 2026-12-06 | Ronda 2 | 3673a5b…633ffd5 | Contratos (alertas, retención interna, razón social, mandato `suspendido`); T-05 `io()` en sesión; T-08/09 consentimiento SII + revocar/borrar; T-40e `un_uso` en transacción; T-10 backoff y tope; tests de servidor; wallet investigada | auditor OK (2 medias corregidas), `pnpm verify` verde: 772 unit + 118 reglas |
+| 2026-12-06 | T-41 | e673fee | Razón social por RUT solo con datos propios + validación (módulo 11, confianza, avisos), confirmación con RUT sellado; `/boletas/nueva` | auditor OK, 61 tests, E2E en navegador con seed |
 
 ## Estado de la Fase 0
 
@@ -104,6 +107,22 @@ Archivos compartidos (`packages/shared`, `firestore.rules`, `AGENTS.md`, `packag
 - **Allowlist**: `packages/integrations/src/open-finance/**`, `apps/web/src/app/(app)/finanzas-abiertas/**`, `apps/web/src/lib/data/finanzas-abiertas/**`.
 - **Aceptación**: tests del adapter (sin consentimiento, expirado, revocado, alcance) y de la lógica de vigencia; panel funcionando con el seed.
 
+## Feedback del evento y auditoría externa (W2.5)
+
+Pedidos de la organización: SII más simple para el prestador de servicios, "llamada a wallet", razón social por RUT al emitir boleta, y compras sospechosas con retención si el usuario no confirma que fue él.
+
+### T-41 razón social por RUT ✔ (e673fee)
+- Solo datos propios del usuario (contrapartes, RCV importado, documentos emitidos) + validación: módulo 11, sufijo legal, confianza y avisos (nombre de fantasía, dos razones sociales). Sin scraping; `FuenteOficialAdapter` con `TODO(legal)`. El usuario confirma siempre.
+
+### T-42 compras sospechosas + retención interna (en integración)
+- Detector puro en `packages/agents/src/riesgo` (mediana mensual, 5× o 3× con novedad, piso $300.000, alta desde 10×). Alerta abierta → mandatos `suspendido`, sin pagos preparados ni cobros automáticos; "Fui yo" / "No lo reconozco" + guía para bloquear con el banco. Seed: caso Paula (zapatos 50–100 mil/mes y un cargo de $2M).
+
+### T-43 Mis cuentas ✔
+- Vista simple: cuánto ganaste, cuánto te retuvieron, cuánto te deben, qué viene (F29/PPM, Operación Renta) y glosario. Aviso de que no es asesoría tributaria.
+
+### Wallet de Payku (investigada, sin implementar)
+- `docs/payku-wallet.md`. Recomendación: solo lectura con ADR que cambie la regla 1 (allowlist de GETs + conciliación) y botón "Retirar en Payku". **Pendiente**: decisión del líder y preguntar a la organización qué significa "llamada a wallet".
+
 ## Decisiones y desvíos
 
 | Decisión | Motivo | Dónde |
@@ -118,16 +137,26 @@ Archivos compartidos (`packages/shared`, `firestore.rules`, `AGENTS.md`, `packag
 | `urlnotify` firmado por cobro (`?c&t`, HMAC con subclave de `KUADRAI_PEPPER_TOKENS`) para verificar origen | Auditoría T-10 (H1) | `lib/data/cobros/politica.ts` |
 | Pagos demo (mock) solo en modo emulador; sin token en plataforma → error de configuración | payments-risk T-10 | `lib/data/cobros/politica.ts` |
 | `contraparteNombre` del RCV queda en claro por ahora; el Guardián de privacidad debe seudonimizarlo antes de cualquier LLM | Auditoría T-08/09 (M2) | `schemas/sii.ts` |
+| Compras sospechosas: **retención interna** (suspende mandatos y automatizaciones), nunca retener ni bloquear plata en el banco | Decisión del líder; regla de dinero 1 | `schemas/riesgo.ts` |
+| Razón social: **datos propios + validación**, sin consulta pública del SII (captcha, sin scraping) | Decisión del líder; regla legal | `ports/razon-social-provider.ts` |
+| Wallet de Payku: **investigar primero**; no se toca `/api/wallet*` hasta un ADR | Decisión del líder | `docs/payku-wallet.md` |
+| Consentimiento SII (`sii_archivo`) por origen antes de importar; revocar borra lo importado aunque ya no esté vigente | Auditoría externa I-1 | `lib/data/documentos/consentimiento*.ts` |
+| `io()` antes de `verifySessionCookie` (firebase-admin lee `Date.now`) | cacheComponents | `lib/auth/session.ts` |
 
 ## Riesgos abiertos
 
 - `server-only` aún no protege `@kuadrai/crypto` ni `@kuadrai/integrations` (hallazgo 6 de T-06 y punto 7 de T-10): requiere la dependencia y un mock en Vitest.
-- W2 sin recorrido E2E en navegador: crear cobro → simular pago, honorarios, consentimiento, sincronizar SII y subir RCV contra emuladores con el seed.
+- E2E en navegador hecho a mano (cobros, documentos, finanzas, alertas, boletas); falta honorarios y Mis cuentas como Diego, y automatizarlo con Playwright (W6).
 - `t` del webhook viaja en query (queda en logs de acceso); sin expiración. Restringir acceso a logs.
-- `un_uso` de finanzas abiertas se consume en el render de la página; evaluar Server Action explícita.
-- Seed sin consentimiento open_finance, cobros ni acuerdos de T-16 completos.
+- Cobros con `reconsultaPendiente` dependen del botón "Actualizar estado": falta un job programado de reconsulta (payments-risk T-10, media).
+- Revocar el consentimiento SII no es atómico en conjunto (revoca y luego borra en lotes); si falla a medias, la UI ofrece "Borrar lo importado".
+- Sin tope de escritura para auditar rechazos del SII ni para `verMisDatos` (auditoría ronda 2, baja).
+- Lo importado del SII sigue guardado cuando el consentimiento vence por fecha: definir job de retención o ADR.
+- Retención interna: nadie llama aún a `hayRetencionActivaEnTransaccion` (no existen pagos preparados ni alta de mandatos); "Fui yo" y levantar retención no piden reautenticación.
+- Mis cuentas: lo retenido se imputa primero a cotizaciones previsionales (Ley 21.133); confirmar en sii.cl la imputación y exenciones de la Operación Renta 2027 y las columnas de retención del informe de BHE.
+- Seed sin consentimiento open_finance completo; alertas del seed dependen de que el análisis corra < 28 días después de cargarlo.
 - Seed: RUT en rangos 33M/99M sin garantía formal de ser ficticios; la diferencia del caso Rodrigo se modela como IVA retenido (validar con carril B).
-- Colecciones sin seed: mandates, preparedPayments, negotiations, splits, runs, approvals, audit.
+- Colecciones sin seed: preparedPayments, negotiations, splits, runs, approvals, audit.
 
 - Next.js 16.5 aún no figura como activo en App Hosting: se valida con el primer deploy.
 - Columnas del CSV del RCV no verificadas: pedir un archivo real anonimizado antes del parser (T-08/RcvArchivoAdapter).
