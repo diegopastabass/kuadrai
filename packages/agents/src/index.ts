@@ -7,4 +7,5 @@ export * from "./ports/plataforma";
 export * from "./tools/registry";
 export * from "./mandatos/verificar";
 export * from "./riesgo/compras-sospechosas";
+export * from "./cobro";
 export * from "./conciliacion/motor";
