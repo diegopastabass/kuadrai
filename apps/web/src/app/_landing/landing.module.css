@@ -78,6 +78,53 @@
   }
 }
 
+/* ------------------------------------------------------------ Hackathon en el pie */
+
+/* Ícono de Hack Infra Futuro: trae su propio fondo claro, se muestra tal cual,
+   al alto del logo de kuadrAI (44 px). */
+.iconoHackathon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  background: url("/brand/hackathon/hack-infra-futuro-icono.svg") center / contain no-repeat;
+}
+
+/* El título viene en tinta oscura (#181818): se usa como máscara para que tome
+   el color del texto de la franja y se lea en oscuro. Proporción 570,4 × 185,2. */
+.tituloHackathon {
+  flex: none;
+  height: 44px;
+  aspect-ratio: 570.4 / 185.2;
+  background-color: var(--color-text-primary);
+  -webkit-mask: url("/brand/hackathon/hack-infra-futuro-titulo.svg") center / contain no-repeat;
+  mask: url("/brand/hackathon/hack-infra-futuro-titulo.svg") center / contain no-repeat;
+}
+
+/* Panel claro (tema anidado en modo claro) para los logos, hechos para fondo claro. */
+.panelSponsors {
+  background: var(--color-background-body);
+  color: var(--color-text-primary);
+  border-radius: 16px;
+  padding: 2rem 2.5rem;
+}
+
+.logosHackathon {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-around;
+  gap: 2rem 3rem;
+}
+
+.logosHackathon img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
 /* ------------------------------------------------------------ Entrada del hero */
 
 @keyframes subir {

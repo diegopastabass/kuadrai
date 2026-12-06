@@ -9,7 +9,8 @@ import { Link } from "@astryxdesign/core/Link";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Stack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
-import { BandaOscura } from "./banda-oscura";
+import Image from "next/image";
+import { BandaClara, BandaOscura } from "./banda-oscura";
 import { CifraAnimada } from "./cifra-animada";
 import { EnVista } from "./en-vista";
 import { IconoCobro, IconoCopiloto, IconoCuadre } from "./iconos";
@@ -752,6 +753,89 @@ const COLUMNAS_PIE = [
   },
 ] as const;
 
+type LogoHackathon = { nombre: string; archivo: string; ancho: number; alto: number };
+
+// Logos recortados de la página de la hackathon (fondo transparente), a su
+// tamaño original: así mantienen el equilibrio visual de la fuente.
+const SPONSORS_HACKATHON: readonly LogoHackathon[] = [
+  { nombre: "Payku", archivo: "payku", ancho: 198, alto: 72 },
+  { nombre: "Cámara Chilena de la Construcción", archivo: "cchc", ancho: 170, alto: 56 },
+  { nombre: "Patagonica", archivo: "patagonica", ancho: 280, alto: 40 },
+  { nombre: "markip", archivo: "markip", ancho: 111, alto: 38 },
+  { nombre: "Croma", archivo: "croma", ancho: 217, alto: 36 },
+  { nombre: "ElevenLabs", archivo: "elevenlabs", ancho: 217, alto: 36 },
+  { nombre: "Firecrawl", archivo: "firecrawl", ancho: 144, alto: 40 },
+  { nombre: "Wispr Flow", archivo: "wispr-flow", ancho: 204, alto: 40 },
+  { nombre: "buk", archivo: "buk", ancho: 82, alto: 40 },
+  { nombre: "Mistral AI", archivo: "mistral-ai", ancho: 137, alto: 32 },
+  { nombre: "Skyward", archivo: "skyward", ancho: 200, alto: 40 },
+  { nombre: "CENIA", archivo: "cenia", ancho: 114, alto: 40 },
+  { nombre: "Smart Plus Robotics", archivo: "smart-plus", ancho: 92, alto: 48 },
+  { nombre: "wallbit", archivo: "wallbit", ancho: 150, alto: 40 },
+];
+
+const ORGANIZADORES_HACKATHON: readonly LogoHackathon[] = [
+  { nombre: "Velum Labs", archivo: "velum-labs", ancho: 192, alto: 64 },
+  { nombre: "Universidad del Desarrollo", archivo: "udd", ancho: 214, alto: 39 },
+  { nombre: "indies.cl", archivo: "indies", ancho: 166, alto: 64 },
+  { nombre: "AEmprende", archivo: "aemprende", ancho: 218, alto: 38 },
+];
+
+function LogosHackathon({
+  titulo,
+  logos,
+}: {
+  titulo: string;
+  logos: readonly LogoHackathon[];
+}) {
+  return (
+    <Stack gap={4}>
+      <Text className="k-num" type="supporting">
+        {titulo}
+      </Text>
+      <ul className={estilos.logosHackathon} aria-label={titulo}>
+        {logos.map((l) => (
+          <li key={l.archivo}>
+            <Image
+              src={`/brand/hackathon/sponsors/${l.archivo}.png`}
+              alt={l.nombre}
+              width={l.ancho}
+              height={l.alto}
+              unoptimized
+            />
+          </li>
+        ))}
+      </ul>
+    </Stack>
+  );
+}
+
+function BloqueHackathon() {
+  return (
+    <Stack gap={6}>
+      <Stack gap={3}>
+        <Text className="k-num" type="supporting">
+          Creado en
+        </Text>
+        <Stack direction="horizontal" gap={3} vAlign="center">
+          <span className={estilos.iconoHackathon} aria-hidden="true" />
+          <span
+            className={estilos.tituloHackathon}
+            role="img"
+            aria-label="Hack Infra Futuro"
+          />
+        </Stack>
+      </Stack>
+      <BandaClara>
+        <Stack gap={10} className={estilos.panelSponsors}>
+          <LogosHackathon titulo="Sponsors" logos={SPONSORS_HACKATHON} />
+          <LogosHackathon titulo="Organizado por" logos={ORGANIZADORES_HACKATHON} />
+        </Stack>
+      </BandaClara>
+    </Stack>
+  );
+}
+
 export function Pie() {
   return (
     <Stack as="footer" className={estilos.marcoBanda}>
@@ -785,6 +869,8 @@ export function Pie() {
                 </Stack>
               ))}
             </Grid>
+            <Divider />
+            <BloqueHackathon />
             <Divider />
             <Stack direction="horizontal" gap={6} wrap="wrap" hAlign="between">
               <Text type="supporting" className="k-num">

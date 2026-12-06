@@ -16,3 +16,15 @@ export function BandaOscura({ children }: { children: ReactNode }) {
     </Theme>
   );
 }
+
+/**
+ * Panel claro dentro de una franja oscura (logos de sponsors del pie): el tema
+ * kuadrAI en modo claro, para que los logos, hechos para fondo claro, se lean.
+ */
+export function BandaClara({ children }: { children: ReactNode }) {
+  return (
+    <Theme theme={kuadraiTheme} mode="light">
+      {children}
+    </Theme>
+  );
+}
