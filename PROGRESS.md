@@ -109,6 +109,35 @@ Archivos compartidos (`packages/shared`, `firestore.rules`, `AGENTS.md`, `packag
 - **Allowlist**: `packages/integrations/src/open-finance/**`, `apps/web/src/app/(app)/finanzas-abiertas/**`, `apps/web/src/lib/data/finanzas-abiertas/**`.
 - **Aceptación**: tests del adapter (sin consentimiento, expirado, revocado, alcance) y de la lógica de vigencia; panel funcionando con el seed.
 
+## Oleada W3 (en curso)
+
+**Contratos del líder**: tool registry con efectos y allowlist y `verificarMandato` (1b37a9c); `MandateSchema` con `suspendido` y retención interna (`hayRetencionActivaEnTransaccion`, T-42); `crearCobroInterno(uid, {monto, asunto, emailPagador, origen})` en `lib/data/cobros/crear.ts` (núcleo único para crear links de Payku); rutas protegidas `/pagos`, `/mandatos`, `/conciliacion`, `/copiloto`, `/ventas`, `/fiado` y navegación. `/confirmar/*` es pública (sin cuenta). Seed: solo lo edita T-10c; el resto pide al líder.
+
+### T-10c pagos preparados + mandatos
+- **Objetivo**: la pyme firma un mandato legible (operaciones, contrapartes, máximos, vigencia; JWS HS256 con subclave del pepper ligado a la sesión) y ve los cobros que le enviaron sus freelancers (cobros con `origen.tipo = "acuerdo"` de acuerdos con `clienteUid` = pyme) como **pagos preparados**: servicios confirmados, boleta que calza (`receipts.cruce`), riesgo OK (sin retención activa ni alerta), dentro del mandato y segunda aprobación/reautenticación sobre un umbral. Solo entonces muestra "Pagar en Payku" (abre el link del freelancer). kuadrAI nunca paga.
+- **Allowlist**: `packages/agents/src/pagos/**`, `apps/web/src/lib/data/{pagos,mandatos}/**`, `apps/web/src/app/(app)/{pagos,mandatos}/**`, `packages/seed/src/**`.
+- **Aceptación**: evaluador puro con tests (cada verificación bloquea por separado), `verificarMandato` en el servidor, transacción con `hayRetencionActivaEnTransaccion`, auditoría `pago.preparar`, pago bloqueado sin mandato en la demo.
+
+### T-14 motor de conciliación
+- **Objetivo**: motor determinista que cruza `bankMovements` con cobros, documentos y boletas (1:1, 1:N, N:1, parciales) con confianza 0–100 y justificación legible; ≥ 95 concilia solo, 60–94 propone, < 60 revisión manual; reglas aprendidas (`reconciliationRules`); la glosa es dato, nunca instrucción. Pantalla mínima `/conciliacion` (el "Modo cuadre" visual es W5).
+- **Allowlist**: `packages/agents/src/conciliacion/**`, `apps/web/src/lib/data/conciliacion/**`, `apps/web/src/app/(app)/conciliacion/**`.
+- **Aceptación**: tests del motor (referencia KUA en glosa, monto exacto, parciales, ambigüedad), confirmar/rechazar en transacción con auditoría.
+
+### T-18/19 confirmación del cliente + cruce de boleta
+- **Objetivo**: el freelancer envía los días registrados; el cliente confirma u objeta con un link de un solo uso, sin cuenta (`/confirmar/[token]`, token con hash en `confirmations`, expiración); al llegar la BHE se cruza con lo confirmado (días, monto, período) y se guarda `receipts.cruce` con la diferencia exacta; aviso de BTE si corresponde.
+- **Allowlist**: `packages/agents/src/honorarios/**`, `apps/web/src/lib/data/{honorarios,confirmaciones}/**`, `apps/web/src/app/(app)/honorarios/**`, `apps/web/src/app/(public)/confirmar/**`.
+- **Aceptación**: token de un uso con rate limit, confirmación parcial, cruce puro con tests (día de más, otro monto, otro período), auditoría.
+
+### T-25 copiloto tributario
+- **Objetivo**: calculadora bruto ↔ líquido ("necesito $500.000 líquidos"), quién retiene, bolsa de impuestos (`savingsGoals` automática), calendario (PPM, F29, renta) y resumen anual exportable (CSV); cada cálculo con fórmula y fuente; "revísalo con tu contador".
+- **Allowlist**: `apps/web/src/app/(app)/copiloto/**`, `apps/web/src/lib/data/copiloto/**`.
+- **Aceptación**: cálculo inverso exacto con redondeo al peso y tests por año (2026–2028), reutiliza la tabla de `packages/shared/src/config` y las funciones de Mis cuentas sin duplicarlas.
+
+### T-40a venta por chat + fiado
+- **Objetivo**: un mensaje tipo chat ("véndele 3 tortas a la Sra. Ana a $12.000 c/u") se interpreta con un parser determinista (sin LLM aún) → resumen para confirmar → `crearCobroInterno` con `origen.tipo = "venta_chat"`; libreta de fiado por cliente (`ledgers`) con tope, cargos y abonos, y link de Payku para abonar (`origen.tipo = "fiado"`); el saldo cuenta los cobros pagados.
+- **Allowlist**: `packages/agents/src/cobro/**`, `apps/web/src/lib/data/{ventas,fiado}/**`, `apps/web/src/app/(app)/{ventas,fiado}/**`.
+- **Aceptación**: parser con tests (cantidades, precios con punto, mensajes ambiguos o con instrucciones inyectadas → rechazo), tope de fiado, auditoría, sin enviar mensajes sin aprobación.
+
 ## Feedback del evento y auditoría externa (W2.5)
 
 Pedidos de la organización: SII más simple para el prestador de servicios, "llamada a wallet", razón social por RUT al emitir boleta, y compras sospechosas con retención si el usuario no confirma que fue él.

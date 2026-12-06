@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Stack } from "@astryxdesign/core/Stack";
 
-/** Áreas de la app (una por tarea de W2). Agregar aquí cada área nueva (archivo del líder). */
+/** Áreas de la app (una por tarea de W2/W3). Agregar aquí cada área nueva (archivo del líder). */
 const AREAS = [
   { href: "/dashboard", etiqueta: "Inicio" },
   { href: "/mis-cuentas", etiqueta: "Mis cuentas" },
@@ -9,6 +9,11 @@ const AREAS = [
   { href: "/cobros", etiqueta: "Cobros" },
   { href: "/honorarios", etiqueta: "Honorarios" },
   { href: "/boletas/nueva", etiqueta: "Preparar boleta" },
+  { href: "/copiloto", etiqueta: "Copiloto tributario" },
+  { href: "/conciliacion", etiqueta: "Conciliación" },
+  { href: "/pagos", etiqueta: "Pagos por aprobar" },
+  { href: "/ventas", etiqueta: "Ventas" },
+  { href: "/fiado", etiqueta: "Fiado" },
   { href: "/alertas", etiqueta: "Alertas" },
   { href: "/finanzas-abiertas", etiqueta: "Finanzas abiertas" },
 ] as const;
