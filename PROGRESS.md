@@ -54,6 +54,7 @@
 | 2026-12-06 | T-44b | a9924f9 | Adaptador PayOut solo sandbox, mock, máquina de estados con reconsulta, webhook con HMAC propio; success cierra el charge PayIn | auditor OK; payments-risk BLOQUEA → OK; 1648 + 123 |
 | 2026-12-06 | T-44c | 97b06a8 | Pagar con wallet: firma JWS 5 min de un solo uso, reautenticación, 5 verificaciones, titular = emisor, topes ($300.000 / $1.000.000 diario / primer payout $100.000 / 24 h), lock con `order` = ppId, alerta de pago doble | auditor OK; payments-risk OK; 1717 + 124 |
 | 2026-12-06 | T-44a (UI) · Landing | ab4143c, 1cb0770 | Rediseño de `/cuenta-cobro` con Astryx (plantilla settings, vista previa de lo que ve la pyme, baja con confirmación) y landing pública en `/` con el concepto «la mesa de cuadre» | Seed en emuladores; claro, oscuro y móvil; `docs/evidence/T-44a-cuenta-cobro-*.jpg` y `landing-*.jpg`; 1648 unit |
+| 2026-12-06 | Landing v2 · Login | 8dc71a3, b7321fe | Landing con logo animado (trazados oficiales), hovers con la línea de match, mesa de cuadre en vivo, artículos propios leídos en panel con fuente oficial, revelado al hacer scroll, cifras que cuentan y riel lateral con flechas; «Volver al inicio» en el login | Claro, oscuro, móvil sin desborde y escritorio ancho; `docs/evidence/landing-*` y `login-volver-inicio.jpg` |
 
 ## Estado de la Fase 0
 
