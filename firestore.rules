@@ -25,7 +25,7 @@ service cloud.firestore {
 
     // Colecciones de dueño: lectura solo por ownerUid, escritura solo servidor.
     match /{coleccion}/{docId} {
-      allow read: if coleccion in ['approvals', 'audit', 'counterparties', 'taxDocuments', 'obligations', 'agreements', 'services', 'receipts', 'charges', 'preparedPayments', 'mandates', 'bankMovements', 'reconciliations', 'reconciliationRules', 'ledgers', 'splits', 'aliases', 'savingsGoals', 'consents', 'negotiations']
+      allow read: if coleccion in ['approvals', 'audit', 'counterparties', 'taxDocuments', 'obligations', 'agreements', 'services', 'receipts', 'charges', 'preparedPayments', 'mandates', 'bankMovements', 'reconciliations', 'reconciliationRules', 'ledgers', 'splits', 'aliases', 'savingsGoals', 'consents', 'negotiations', 'alerts']
         && isOwner(resource.data.ownerUid);
       allow write: if false;
     }

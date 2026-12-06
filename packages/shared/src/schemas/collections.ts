@@ -37,6 +37,8 @@ export const COLLECTIONS = {
   savingsGoals: "savingsGoals",
   consents: "consents",
   negotiations: "negotiations",
+  // Riesgo (E-11): alertas con retención interna
+  alerts: "alerts",
 } as const;
 
 export type CollectionName = (typeof COLLECTIONS)[keyof typeof COLLECTIONS];
@@ -67,6 +69,7 @@ export const OWNER_READ_COLLECTIONS = [
   COLLECTIONS.savingsGoals,
   COLLECTIONS.consents,
   COLLECTIONS.negotiations,
+  COLLECTIONS.alerts,
 ] as const;
 
 /** Colecciones sin ninguna lectura desde el cliente (solo servidor). */

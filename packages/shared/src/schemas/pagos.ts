@@ -31,6 +31,8 @@ export const ChargeSchema = DocBaseSchema.extend({
   ultimoMotivo: z.string().max(120).optional(),
   /** Una notificación cayó en enfriamiento con el cobro en curso: falta reconsultar ("Actualizar estado"). */
   reconsultaPendiente: z.boolean().optional(),
+  /** Último intento de reconsulta (aunque falle): backoff de 10 s durante caídas del proveedor. */
+  ultimoIntentoEn: InstanteSchema.optional(),
 });
 export type Charge = z.infer<typeof ChargeSchema>;
 
@@ -51,7 +53,8 @@ export const MandateSchema = DocBaseSchema.extend({
     .optional(),
   /** JWS compacto ligado a la sesión del usuario. */
   firma: z.string().min(1),
-  estado: z.enum(["vigente", "revocado", "expirado"]),
+  /** "suspendido": congelado por una alerta de riesgo abierta (retención interna); se reactiva al resolverla. */
+  estado: z.enum(["vigente", "suspendido", "revocado", "expirado"]),
   textoLegible: z.string().max(500),
 })
   .refine((m) => m.maxPorOperacion <= m.maxTotal, { message: "maxPorOperacion no puede superar maxTotal" })
