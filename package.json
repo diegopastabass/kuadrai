@@ -16,10 +16,12 @@
     "test:rules": "firebase emulators:exec --only firestore,storage --project demo-kuadrai \"vitest run --config tests/rules/vitest.config.ts\"",
     "emulators": "firebase emulators:start --project demo-kuadrai",
     "verify": "bash harness/scripts/verify.sh",
+    "e2e": "playwright test",
     "prepare": "git config core.hooksPath .githooks || true"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "6.0.0",
+    "@playwright/test": "1.65.2",
     "@types/node": "^22.20.7",
     "@vitest/coverage-v8": "5.1.2",
     "eslint": "^10.16.0",

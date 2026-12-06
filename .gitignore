@@ -42,6 +42,7 @@ functions/lib/
 # Playwright
 playwright-report/
 test-results/
+tests/e2e/.resultados/
 
 # Deploy en Render (ADR-0010): copias locales y credenciales nunca al repo
 deploy/render/*.local
