@@ -50,6 +50,13 @@ describe("asignarCobros y puedeCobrarBoleta", () => {
     expect(puedeCobrarBoleta(nueva, asig)).toEqual({ ok: true, monto: 100_000 });
   });
 
+  it("una boleta vieja que no calza no absorbe el cobro de la que calza (sin duplicar)", () => {
+    const vieja = boleta("r-vieja", "2026-11-01", 100_000, { cruce: { estado: "no_calza", diferencias: ["x"] } });
+    const buena = boleta("r-buena", "2026-12-01", 100_000);
+    const asig = asignarCobros([vieja, buena], [cobro("c1", 100_000, "enviado")]);
+    expect(puedeCobrarBoleta(buena, asig)).toMatchObject({ ok: false, motivo: "ya_cobrada" });
+  });
+
   it("un cobro de otro monto no ocupa la boleta", () => {
     const b = boleta("r1", "2026-12-02", 216_112);
     expect(puedeCobrarBoleta(b, asignarCobros([b], [cobro("c1", 108_056, "enviado")])).ok).toBe(true);

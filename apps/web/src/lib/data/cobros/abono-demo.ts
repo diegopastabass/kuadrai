@@ -14,6 +14,7 @@ import { BankMovementSchema, COLLECTIONS, type Charge } from "@kuadrai/shared";
 import { leerCabeza, registrarEnTransaccion } from "@/lib/audit/registrar";
 import { firestoreAdmin } from "@/lib/firebase/admin";
 import { hoySantiago } from "../documentos/vencimientos";
+import { proveedorMock } from "./proveedor";
 
 export const CARTOLA_ABONOS_DEMO = "cartola-abonos-demo";
 export const BANCO_DEMO = "Banco demo";
@@ -27,10 +28,13 @@ export const glosaAbonoDemo = (referencia: string) => `ABONO DEMO TRANSF REF ${r
 /**
  * Agrega el abono de un cobro pagado. Devuelve `true` si lo creó, `false` si no
  * correspondía (otro estado, no es del mock) o ya existía. Quien llama ya verificó
- * la sesión, que el cobro es del usuario y que la demo está permitida.
+ * la sesión y que el cobro es del usuario; la demo se vuelve a verificar aquí.
  */
 export async function registrarAbonoDemo(uid: string, cobro: Pick<Charge, "id" | "ownerUid" | "referencia" | "monto" | "estado" | "provider">, ahora: number = Date.now()): Promise<boolean> {
   if (cobro.ownerUid !== uid || cobro.provider !== "mock" || cobro.estado !== "pagado" || cobro.monto <= 0) return false;
+  // Defensa en profundidad: aunque quien llama ya lo verificó, fuera de la demo
+  // (Payku configurado o nube sin KUADRAI_DEMO) esto no existe.
+  if (!proveedorMock()) return false;
   const db = firestoreAdmin();
   const id = idAbonoDemo(cobro.id);
   const ref = db.collection(COLLECTIONS.bankMovements).doc(id);
