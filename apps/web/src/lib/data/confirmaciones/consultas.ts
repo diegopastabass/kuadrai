@@ -12,6 +12,7 @@ import "server-only";
  *   sus links y los comentarios de objeción (texto del cliente: se muestra como
  *   texto, es dato y no instrucción).
  */
+import { io } from "next/cache";
 import { AgreementSchema, COLLECTIONS, ConfirmationSchema, ServiceEntrySchema, UserProfileSchema, type Agreement, type Clp, type Confirmation } from "@kuadrai/shared";
 import { requerirSesion } from "../../auth/session";
 import { pepperTokens } from "../../crypto/sealer";
@@ -54,8 +55,12 @@ export type VistaConfirmacion =
 
 const INVALIDO = { estado: "invalido", mensaje: MENSAJES_LINK.invalido } as const;
 
-export async function obtenerConfirmacionPublica(token: string, ip: string, ahora: number = Date.now()): Promise<VistaConfirmacion> {
+export async function obtenerConfirmacionPublica(token: string, ip: string, ahoraFijo?: number): Promise<VistaConfirmacion> {
   if (!esTokenBienFormado(token)) return INVALIDO;
+  // Página pública sin sesión: nada antes llamó a `io()`. Con cacheComponents la
+  // hora (vencimiento del link, límites) debe leerse en tiempo de petición.
+  await io();
+  const ahora = ahoraFijo ?? Date.now();
   const pepper = pepperTokens();
   const limite = await consumirLimitesPublicos([{ docId: `pub-ip-${claveLimiteIp(ip, pepper)}`, campo: "verConfirmacion", regla: LIMITE_VER_IP }], ahora);
   if (!limite.permitido) return { estado: "limitado", mensaje: mensajeEspera(limite.reintentarEnMs) };

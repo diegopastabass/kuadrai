@@ -23,7 +23,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/firebase/admin", () => ({ firestoreAdmin: () => h.db, appAdmin: () => ({}) }));
 vi.mock("@/lib/auth/session", () => ({ requerirSesion: async () => h.sesion }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-forwarded-for": h.xff }) }));
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), io: vi.fn(async () => undefined) }));
 
 const { enviarAlCliente } = await import("./acciones");
 const { decidirConfirmacion } = await import("./publico");
