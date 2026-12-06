@@ -58,6 +58,9 @@
 | 2026-12-06 | T-44d | a575440 | Seguimiento de wallet: alerta de pago doble PayIn en la misma transacción (también a la pyme), link oculto y simulación bloqueada con payout activo, correo sintético a Payku, redacción en el envío, firma canónica | payments-risk + seguridad OK (4 bajos → T-44e); 1731 + 124 |
 | 2026-12-06 | T-45 | e69249a | WhatsApp solo con mock (decisión del líder): puerto, mock firmado como Meta, adaptador Cloud API desactivado con guard, webhook HMAC, vinculación por código, venta por chat con botón de un solo uso, alerta `whatsapp_sospechoso`; contrato `lib/data/whatsapp/tipos.ts` + `docs/whatsapp-frontend.md` | auditor OK (condiciones antes del canal real); payments-risk OK; 1778 + 129 |
 | 2026-12-06 | T-45b · T-44e | f9755f1 | Seguimiento: vinculación sin enumeración (respuesta única, cupo por número), descarte por antigüedad, redacción siempre, cobro WhatsApp marcado `pagadorEmailEsPropio`; payout fallido con mandato no vigente bloquea, cierre manual exige reconsulta si hay identificador | auditor OK; 1797 + 129. Antes del canal real: envío del código fuera de la respuesta (oráculo de tiempo), límite por IP en el webhook, TTL de `waEventos` |
+| 2026-12-06 | T-46 | ae7431e | Boletas BHE del SII mock con `emisorRutIndex` desde el RUT sellado del perfil (falla cerrado si no calza); revocar la demo conserva boletas con acuerdo, cruce o pago preparado; `esRutValido("0-0")` ahora es falso; `pagadorEmailEsPropio` en vistas; tabla de ejes (Conciliación 🟨 sin "Modo cuadre") | auditor OK (M-1 corregido); 1885 + 129 |
+| 2026-12-06 | T-48 | a812576 | Revisión crítica + ~350 tests: 4xx de PayOut con `status: success` → incierto (riesgo de pago doble); tope diario exige enteros > 0; detector y redacción de WhatsApp resisten dígitos Unicode, invisibles, rellenos Hangul, marcas y NFKC; matriz de 240 casos de payout | payments-risk OK; 2147 + 129 |
+| 2026-12-06 | T-47 | (este) | Entender tu plata: gastos por categoría con reglas propias (solo hash), cartola explicada (recurrentes, raros, glosas marcadas), deudas "me deben / debo"; consentimiento `open_finance` con finalidad `explicar`; sin LLM | auditor OK (Ley 21.131 solo facturas, glosas con tags, tope en tx corregidos) |
 
 ## Estado de la Fase 0
 
@@ -170,7 +173,7 @@ Pedidos de la organización: SII más simple para el prestador de servicios, "ll
 
 ### Wallet de Payku: PayOut en sandbox (ADR-0008) ✔ backend
 - Integrado: T-44a b673f0c, T-44b a9924f9, T-44c 97b06a8. Interfaz en carril D contra `lib/data/wallet/tipos.ts` y `docs/wallet-frontend.md`. Seguimiento T-44d en curso (alerta PayIn en la misma transacción, link oculto también para quien cobra, redacción en el envío, correo sintético).
-- Por confirmar en sandbox: receta de `Sign`, forma de la respuesta del GET (`status` vs `data.status`) y si trae `amount`. `emisorRutIndex` solo lo escribe el seed: fuera de la demo, todo pago con wallet se rechaza con `titular_no_coincide` hasta que lo escriba el conector SII/RCV.
+- Por confirmar en sandbox: receta de `Sign`, forma de la respuesta del GET (`status` vs `data.status`) y si trae `amount`. `emisorRutIndex` lo escriben el seed y la sincronización del SII mock (T-46) si el perfil tiene `rutSealed`; falta un flujo de onboarding del RUT y un adaptador SII real que tome el emisor de la fuente (no del parámetro).
 - La guía del sponsor (2026-12-05) pide PayIn y PayOut solo en sandbox. Decisión del líder: pagar con wallet (ideas 1, 2 y 4): "Pagar con wallet" en pagos preparados, cuenta de cobro que registra el receptor (AES-256-GCM, blind index, titular = emisor de la boleta) y firma humana de 5 min con reautenticación. Campos de Chile en `docs/payku-payout-cl.md` (firma `Sign` del payout por confirmar en sandbox).
 - Fichas: **T-44a** cuenta de cobro cifrada (`lib/data/cuenta-cobro/**`, `app/(app)/cuenta-cobro/**`); **T-44b** adaptador PayOut sandbox + webhook (`packages/integrations/src/payku/payout*`, `app/api/payku/payout/**`); **T-44c** "Pagar con wallet" + firma humana (después de 44a/44b).
 
@@ -195,6 +198,10 @@ Pedidos de la organización: SII más simple para el prestador de servicios, "ll
 | `io()` antes de `verifySessionCookie` (firebase-admin lee `Date.now`) | cacheComponents | `lib/auth/session.ts` |
 
 ## Riesgos abiertos
+- Tope diario del wallet: `payouts where ownerUid limit 200` sin filtro de fecha; con 200+ payouts bloquea. Falta índice (ownerUid, creadoEn).
+- Harness de Firestore en memoria sin contención: las carreras (reconsulta paralela, tope de reglas) no se prueban de verdad.
+- T-47: la cartola mock es la misma para cualquier usuario (solo demo; en producción debe fallar o avisar); huella de glosa en `expenseRules` es sha256 sin pepper (pasar a HMAC); dedupe de BHE lee hasta 1000 receipts.
+- Deploy: falta `KmsKeyWrapper` (la app falla cerrado fuera del emulador), `apphosting.yaml`, seed para el proyecto real y secretos en Secret Manager.
 
 - `server-only` aún no protege `@kuadrai/crypto` ni `@kuadrai/integrations` (hallazgo 6 de T-06 y punto 7 de T-10): requiere la dependencia y un mock en Vitest.
 - E2E manual completo de W2 y W2.5 (cobros, documentos, finanzas, honorarios, alertas, boletas, Mis cuentas); falta automatizarlo con Playwright (W6).
