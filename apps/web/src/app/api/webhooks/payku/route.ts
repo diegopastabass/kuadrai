@@ -15,6 +15,14 @@
  * `{ tipo: "webhook", id: "payku" }`. Respuesta siempre 200 genérica (también
  * con cuerpo inválido), salvo `Content-Length` > 8 KB → 400 antes de mirar la
  * firma. Logs sin cuerpo ni datos personales.
+ *
+ * URL "de panel" (T-50, docs/payku-urls.md): si la notificación llega sin `c` ni
+ * `t` (la URL genérica registrada en el panel de Payku), NO se lee el cuerpo ni
+ * se procesa nada: mismo 200 genérico (Payku no documenta reintentos; un 4xx/5xx
+ * podría hacerlo reintentar sin fin y no aporta nada, porque el cobro real llega
+ * por su URL firmada). Solo se deja un log constante, sin PII, a lo más una vez
+ * por minuto por instancia con el conteo acumulado (no se audita en Firestore:
+ * sería una escritura gratis para cualquiera sin credenciales).
  */
 import { NextResponse, type NextRequest } from "next/server";
 // Rutas relativas (no `@/`): los tests de este handler corren en Vitest sin alias.
@@ -35,6 +43,21 @@ function invalido(): NextResponse {
   return NextResponse.json({ error: "Solicitud inválida" }, { status: 400, headers: SIN_CACHE });
 }
 
+const INTERVALO_LOG_PANEL_MS = 60_000;
+const CLAVE_LOG_PANEL = Symbol.for("kuadrai.cobros.webhookPanel");
+type EstadoLogPanel = { ultimo: number; pendientes: number };
+
+/** Log mínimo y acotado de las notificaciones que llegan a la URL de panel (sin c/t). */
+function registrarNotificacionDePanel(ahora: number = Date.now()): void {
+  const g = globalThis as typeof globalThis & { [CLAVE_LOG_PANEL]?: EstadoLogPanel };
+  const estado = (g[CLAVE_LOG_PANEL] ??= { ultimo: Number.NEGATIVE_INFINITY, pendientes: 0 });
+  estado.pendientes++;
+  if (ahora - estado.ultimo < INTERVALO_LOG_PANEL_MS) return;
+  console.warn("webhook payku: notificación sin cobro firmado (URL de panel), ignorada", { cantidad: estado.pendientes });
+  estado.ultimo = ahora;
+  estado.pendientes = 0;
+}
+
 function nombreError(e: unknown): string {
   return e instanceof Error ? e.name : "desconocido";
 }
@@ -45,6 +68,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   const c = request.nextUrl.searchParams.get("c");
   const t = request.nextUrl.searchParams.get("t");
+  if (c === null && t === null) {
+    registrarNotificacionDePanel();
+    return recibido();
+  }
   let autentica = false;
   try {
     autentica = notificacionAutentica(pepperTokens(), c, t);

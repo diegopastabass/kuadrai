@@ -113,4 +113,37 @@ describe("POST /api/webhooks/payku", () => {
     expect(logueado).not.toContain("KUA-ABC234");
     expect(logueado).not.toContain("trx1");
   });
+
+  describe("URL de panel (sin c ni t)", () => {
+    it("200 genérico idéntico, sin leer el cuerpo ni procesar, y log sin PII acotado por minuto", async () => {
+      const espia = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const referencia = await leer(await POST(pedir({ c: COBRO, t: "0".repeat(64) })));
+      procesar.mockClear();
+      espia.mockClear();
+      (globalThis as Record<symbol, unknown>)[Symbol.for("kuadrai.cobros.webhookPanel")] = undefined;
+
+      const req = pedir({});
+      const r = await POST(req);
+      expect(await leer(r)).toEqual(referencia);
+      expect(req.bodyUsed).toBe(false);
+      expect(procesar).not.toHaveBeenCalled();
+
+      // Más notificaciones dentro del mismo minuto: sin log nuevo.
+      for (let i = 0; i < 5; i++) expect((await POST(pedir({}))).status).toBe(200);
+      expect(procesar).not.toHaveBeenCalled();
+      expect(espia).toHaveBeenCalledTimes(1);
+      const logueado = JSON.stringify(espia.mock.calls);
+      expect(logueado).not.toContain("pagador@");
+      expect(logueado).not.toContain("KUA-ABC234");
+      expect(logueado).not.toContain("trx1");
+    });
+
+    it("con solo uno de los dos parámetros sigue el camino normal (firma inválida, sin procesar)", async () => {
+      const espia = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      expect((await POST(pedir({ c: COBRO }))).status).toBe(200);
+      expect((await POST(pedir({ t: FIRMA }))).status).toBe(200);
+      expect(procesar).not.toHaveBeenCalled();
+      expect(espia).not.toHaveBeenCalled();
+    });
+  });
 });

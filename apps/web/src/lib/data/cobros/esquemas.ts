@@ -6,6 +6,7 @@
 import { randomInt } from "node:crypto";
 import { z } from "zod";
 import { MONTO_MAXIMO_COBRO_CLP } from "./politica";
+import { urlRetornoPago } from "./retorno";
 
 
 /** "18000", "18.000" o "$18.000" → 18000. Sin decimales ni negativos. */
@@ -77,8 +78,10 @@ export function hayUrlPublica(origenesApp: string | undefined): boolean {
 /**
  * URLs que se le entregan al proveedor. La base sale de configuración
  * (`KUADRAI_ORIGEN_APP`, primer origen), nunca del header Host (inyectable).
- * `urlnotify` solo si la base es https (el port lo exige; en local no hay webhook)
- * y lleva el cobro (`c`) y su firma (`t`, ver `firmaNotificacion`).
+ * `urlreturn` va a la página pública `/pago/exitoso` (el pagador no tiene sesión;
+ * `/cobros` lo mandaba al login). `urlnotify` solo si la base es https (el port lo
+ * exige; en local no hay webhook) y lleva el cobro (`c`) y su firma (`t`, ver
+ * `firmaNotificacion`). Detalle y URLs del panel: docs/payku-urls.md.
  */
 export function urlsDeCobro(
   origenesApp: string | undefined,
@@ -94,7 +97,7 @@ export function urlsDeCobro(
       // Configuración inválida: se queda en localhost (sin webhook).
     }
   }
-  const urlRetorno = `${base}/cobros`;
+  const urlRetorno = urlRetornoPago(base);
   if (!base.startsWith("https://")) return { urlRetorno };
   const q = new URLSearchParams({ c: notificacion.cobroId, t: notificacion.firma });
   return { urlRetorno, urlNotificacion: `${base}/api/webhooks/payku?${q.toString()}` };

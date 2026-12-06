@@ -57,12 +57,12 @@ describe("generarReferencia", () => {
 describe("urlsDeCobro", () => {
   const N = { cobroId: "chg_1", firma: "ab".repeat(32) };
   it("en local no hay urlnotify (el port exige https)", () => {
-    expect(urlsDeCobro(undefined, N)).toEqual({ urlRetorno: "http://localhost:3000/cobros" });
+    expect(urlsDeCobro(undefined, N)).toEqual({ urlRetorno: "http://localhost:3000/pago/exitoso" });
   });
 
   it("con origen https agrega el webhook", () => {
     expect(urlsDeCobro("https://app.kuadrai.test, http://localhost:3000", N)).toEqual({
-      urlRetorno: "https://app.kuadrai.test/cobros",
+      urlRetorno: "https://app.kuadrai.test/pago/exitoso",
       urlNotificacion: `https://app.kuadrai.test/api/webhooks/payku?c=chg_1&t=${"ab".repeat(32)}`,
     });
   });
@@ -74,7 +74,7 @@ describe("urlsDeCobro", () => {
   });
 
   it("ignora configuraciones inválidas o peligrosas", () => {
-    expect(urlsDeCobro("javascript:alert(1)", N)).toEqual({ urlRetorno: "http://localhost:3000/cobros" });
-    expect(urlsDeCobro("no es url", N)).toEqual({ urlRetorno: "http://localhost:3000/cobros" });
+    expect(urlsDeCobro("javascript:alert(1)", N)).toEqual({ urlRetorno: "http://localhost:3000/pago/exitoso" });
+    expect(urlsDeCobro("no es url", N)).toEqual({ urlRetorno: "http://localhost:3000/pago/exitoso" });
   });
 });

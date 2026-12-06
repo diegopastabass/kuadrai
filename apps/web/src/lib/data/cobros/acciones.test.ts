@@ -172,7 +172,7 @@ describe("crearCobro", () => {
     const r = await crearCobro(formCobro());
     expect(espia).toHaveBeenCalledTimes(1);
     const entrada = espia.mock.calls[0]![0];
-    expect(entrada).toMatchObject({ monto: 18_000, asunto: "Diseño de logo", emailPagador: EMAIL, urlRetorno: "https://app.kuadrai.test/cobros" });
+    expect(entrada).toMatchObject({ monto: 18_000, asunto: "Diseño de logo", emailPagador: EMAIL, urlRetorno: "https://app.kuadrai.test/pago/exitoso" });
     const notify = new URL(entrada.urlNotificacion!);
     expect(`${notify.origin}${notify.pathname}`).toBe("https://app.kuadrai.test/api/webhooks/payku");
     const c = notify.searchParams.get("c");
