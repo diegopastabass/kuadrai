@@ -8,7 +8,8 @@
     "./sii": "./src/sii/index.ts",
     "./open-finance": "./src/open-finance/index.ts",
     "./razon-social": "./src/razon-social/index.ts",
-    "./whatsapp": "./src/whatsapp/index.ts"
+    "./whatsapp": "./src/whatsapp/index.ts",
+    "./cartola": "./src/cartola/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
