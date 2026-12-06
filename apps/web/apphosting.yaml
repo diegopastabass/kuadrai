@@ -1,8 +1,18 @@
-# Firebase App Hosting (Cloud Run). Los rollouts automáticos deben quedar
-# DESACTIVADOS en el backend: cada deploy es manual y con aprobación (AGENTS.md).
+# Firebase App Hosting (Cloud Run) del backend de demo, proyecto `kuadrai`.
+# Paso a paso para quien tiene acceso a GCP: docs/deploy.md. Decisión de la KEK: ADR-0009.
+#
+# - Los rollouts automáticos deben quedar DESACTIVADOS en el backend: cada deploy es
+#   manual, con tag `demo-vN` y aprobación del líder (AGENTS.md).
+# - Nada de NEXT_PUBLIC_* aquí: la config web pública de Firebase la inyecta App Hosting
+#   en el build como FIREBASE_WEBAPP_CONFIG (y FIREBASE_CONFIG para el Admin SDK), y
+#   next.config.ts la expone al navegador. Basta con que el backend tenga una app web
+#   de Firebase asociada.
+# - Los secretos se referencian por NOMBRE de Secret Manager, nunca en texto plano y solo
+#   en RUNTIME (no entran al build ni al bundle del navegador).
+
 runConfig:
-  minInstances: 0
-  maxInstances: 1  # ADR-0007: costo mínimo
+  minInstances: 0   # sin instancias ociosas: costo ~0 en reposo (ADR-0007)
+  maxInstances: 1   # techo de gasto (ADR-0007); la demo cabe en una
   concurrency: 80
   cpu: 1
   memoryMiB: 512
@@ -10,8 +20,45 @@ runConfig:
 env:
   - variable: NEXT_TELEMETRY_DISABLED
     value: "1"
-  # Los secretos se referencian desde Secret Manager, nunca en texto plano y
-  # nunca con prefijo NEXT_PUBLIC_. Ejemplo (se activa en la fase de Payku):
-  # - variable: PAYKU_PRIVATE_TOKEN
-  #   secret: payku-private-token
+
+  # ---- Modo demo con datos 100 % sintéticos.
+  # Habilita el mock de finanzas abiertas en la plataforma (la cartola de demo es la
+  # misma para todos). Sin esta bandera, finanzas abiertas falla cerrado.
+  - variable: KUADRAI_DEMO
+    value: "1"
+    availability: [RUNTIME]
+
+  # ---- Payku: SOLO sandbox (https://des.payku.cl). Nunca PAYKU_PERMITIR_PRODUCCION.
+  - variable: PAYKU_ENV
+    value: development
+    availability: [RUNTIME]
+  # PayOut de la wallet de la propia pyme, solo sandbox (ADR-0008).
+  - variable: KUADRAI_PAYOUT_SANDBOX
+    value: "1"
+    availability: [RUNTIME]
+  - variable: PAYKU_PUBLIC_TOKEN
+    secret: payku-public-token
+    availability: [RUNTIME]
+  - variable: PAYKU_PRIVATE_TOKEN
+    secret: payku-private-token
+    availability: [RUNTIME]
+
+  # ---- Cifrado de campos y peppers (32 bytes aleatorios en base64 cada uno, distintos).
+  - variable: KUADRAI_KEK_B64
+    secret: kuadrai-kek-b64
+    availability: [RUNTIME]
+  - variable: KUADRAI_PEPPER_BLIND_INDEX
+    secret: kuadrai-pepper-blind-index
+    availability: [RUNTIME]
+  - variable: KUADRAI_PEPPER_TOKENS
+    secret: kuadrai-pepper-tokens
+    availability: [RUNTIME]
+
+  # ---- Origen público de la app (no es secreto). Lo usan: el chequeo de Origin de
+  # /api/session, y las urlreturn/urlnotify que se le pasan a Payku. Debe ser https.
+  # TODO(deploy): descomentar con el dominio real del backend al crearlo
+  # (https://<backend>--kuadrai.us-central1.hosted.app). Mientras falte, los cobros y
+  # payouts fallan cerrado en la plataforma ("configuracion").
+  # - variable: KUADRAI_ORIGEN_APP
+  #   value: https://BACKEND--kuadrai.us-central1.hosted.app
   #   availability: [RUNTIME]

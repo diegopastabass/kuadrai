@@ -1,5 +1,5 @@
 import "server-only";
-import { crearSealer, type FieldSealer } from "@kuadrai/crypto";
+import { crearSealer, EnvKeyWrapper, type FieldSealer } from "@kuadrai/crypto";
 // Única excepción a la regla de ESLint: solo se usa en modo emulador (ver abajo).
 import { LocalKeyWrapper, PEPPER_BLIND_INDEX_DEMO, PEPPER_TOKENS_DEMO, kekDePrueba } from "@kuadrai/crypto/testing";
 import { appAdmin } from "@/lib/firebase/admin";
@@ -8,15 +8,19 @@ import { modoAdmin } from "@/lib/firebase/entorno";
 /**
  * Sellador de campos y peppers para el servidor.
  * - Emulador (proyecto demo-*): KEK y peppers de prueba, iguales a los del seed.
- * - Plataforma: Cloud KMS + Secret Manager. Hasta que exista KmsKeyWrapper
- *   falla cerrado: nunca se cifra con la KEK de prueba fuera de los emuladores.
+ * - Plataforma: KEK de Secret Manager que App Hosting inyecta en `KUADRAI_KEK_B64`
+ *   (`EnvKeyWrapper`, ADR-0009). Si falta, tiene otro largo o es la KEK de prueba,
+ *   lanza y no guarda nada en caché: nunca se cifra con la KEK de prueba fuera de
+ *   los emuladores. Cloud KMS queda para después (plan de migración en el ADR).
  */
 let cache: FieldSealer | undefined;
 
 export function obtenerSealer(): FieldSealer {
   if (cache) return cache;
   if (modoAdmin(process.env) !== "emulador") {
-    throw new Error("Cifrado de campos no configurado: falta KmsKeyWrapper (pendiente con el proyecto GCP)");
+    // Lanza KekInvalidaError (sin el valor) si la KEK no sirve.
+    cache = crearSealer(new EnvKeyWrapper(process.env));
+    return cache;
   }
   appAdmin(); // fija FIRESTORE_EMULATOR_HOST, que el guard de LocalKeyWrapper exige
   cache = crearSealer(new LocalKeyWrapper(kekDePrueba()));

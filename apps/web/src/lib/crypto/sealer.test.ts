@@ -1,5 +1,8 @@
+import { createHash, randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { aadPara } from "@kuadrai/crypto";
+// KEK de prueba = sha256 de este string (igual que `kekDePrueba` de `@kuadrai/crypto/testing`).
+const KEK_DEMO_B64 = createHash("sha256").update("kuadrai/kek-de-prueba/no-secreta/v1", "utf8").digest("base64");
 // Mismos valores que `@kuadrai/crypto/testing` (ESLint prohíbe importarlo en apps/web)
 // y que usa el seed: si cambian, los blind index del seed dejan de calzar.
 const PEPPER_BLIND_INDEX_DEMO = "kuadrai/seed/pepper-blind-index/solo-emuladores/v1";
@@ -23,6 +26,7 @@ const VARIABLES = [
   "FIREBASE_CONFIG",
   "KUADRAI_PEPPER_BLIND_INDEX",
   "KUADRAI_PEPPER_TOKENS",
+  "KUADRAI_KEK_B64",
 ];
 
 async function cargar() {
@@ -82,11 +86,50 @@ describe("obtenerSealer en emulador", () => {
 });
 
 describe("obtenerSealer fuera del emulador", () => {
-  it("falla cerrado: lanza 'falta KmsKeyWrapper' y no usa la KEK de prueba", async () => {
+  it("sin KUADRAI_KEK_B64 falla cerrado, no usa la KEK de prueba y no guarda nada en caché", async () => {
     modoPlataforma();
     const { obtenerSealer } = await cargar();
-    expect(() => obtenerSealer()).toThrow(/falta KmsKeyWrapper/);
+    expect(() => obtenerSealer()).toThrow(/KUADRAI_KEK_B64 inválida: ausente/);
     expect(h.appAdmin).not.toHaveBeenCalled();
+    // Si después aparece la KEK (no debería pasar en caliente), igual se evalúa de nuevo.
+    vi.stubEnv("KUADRAI_KEK_B64", randomBytes(32).toString("base64"));
+    expect(obtenerSealer().seal).toBeTypeOf("function");
+  });
+
+  it("con KUADRAI_KEK_B64 válida usa EnvKeyWrapper (versión env:v1) y hace round-trip", async () => {
+    modoPlataforma();
+    vi.stubEnv("KUADRAI_KEK_B64", randomBytes(32).toString("base64"));
+    const { obtenerSealer } = await cargar();
+    const sealer = obtenerSealer();
+    const aad = aadPara("u1", "contrapartes/c1");
+    const caja = await sealer.seal("11.111.111-1", aad);
+    expect(caja.kmsKeyVersion).toBe("env:v1");
+    await expect(sealer.open(caja, aad)).resolves.toBe("11.111.111-1");
+    expect(obtenerSealer()).toBe(sealer);
+    expect(h.appAdmin).not.toHaveBeenCalled();
+  });
+
+  it("rechaza la KEK de prueba del emulador y una KEK de largo distinto", async () => {
+    modoPlataforma();
+    vi.stubEnv("KUADRAI_KEK_B64", KEK_DEMO_B64);
+    let m = await cargar();
+    expect(() => m.obtenerSealer()).toThrow(/demo/);
+    vi.stubEnv("KUADRAI_KEK_B64", randomBytes(16).toString("base64"));
+    m = await cargar();
+    expect(() => m.obtenerSealer()).toThrow(/largo/);
+  });
+
+  it("un box sellado en el emulador (local/v1) no abre en la plataforma", async () => {
+    modoEmulador();
+    const emu = (await cargar()).obtenerSealer();
+    const aad = aadPara("u1", "contrapartes/c1");
+    const caja = await emu.seal("dato", aad);
+    vi.unstubAllEnvs();
+    for (const v of VARIABLES) vi.stubEnv(v, undefined);
+    modoPlataforma();
+    vi.stubEnv("KUADRAI_KEK_B64", randomBytes(32).toString("base64"));
+    const plataforma = (await cargar()).obtenerSealer();
+    await expect(plataforma.open(caja, aad)).rejects.toMatchObject({ codigo: "integridad" });
   });
 
   it("emuladores pedidos dentro de la plataforma: lanza el error de entorno inseguro", async () => {

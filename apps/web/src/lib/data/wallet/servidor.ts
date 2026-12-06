@@ -125,8 +125,28 @@ export const ESPERA_CUENTA_NUEVA_MS = 24 * 3_600_000;
 /** Hasta cuándo se muestra el aviso "cuenta registrada hace poco". */
 export const AVISO_CUENTA_NUEVA_MS = 7 * 24 * 3_600_000;
 
-/** Payouts de la pyme que se leen para el tope diario: si hay más, falla cerrado. */
+/** Payouts de HOY de la pyme que se leen para el tope diario: si hay más, falla cerrado. */
 const LIMITE_PAYOUTS_PYME = 200;
+
+/**
+ * Primer milisegundo (epoch) del día civil de Santiago que contiene `ahora`.
+ * Busca por bisección el menor instante cuya fecha en Santiago ya es la de hoy,
+ * así respeta los cambios de hora (en septiembre la medianoche no existe y el
+ * día parte a la 01:00) sin tabla de desfases. ~27 formateos de fecha.
+ */
+export function inicioDiaSantiagoMs(ahora: number): number {
+  const hoy = hoySantiago(new Date(ahora));
+  const [a, m, d] = hoy.split("-").map(Number) as [number, number, number];
+  // 14 h antes de la medianoche UTC de esa fecha: en Santiago todavía es el día anterior.
+  let antes = Date.UTC(a, m - 1, d) - 14 * 3_600_000;
+  let desde = ahora;
+  while (desde - antes > 1) {
+    const medio = Math.floor((antes + desde) / 2);
+    if (hoySantiago(new Date(medio)) < hoy) antes = medio;
+    else desde = medio;
+  }
+  return desde;
+}
 const LIMITE_ALERTAS = 5;
 const LIMITE_PREPARAR: ReglaLimite = { max: 20, ventanaMs: 10 * 60_000 };
 const LIMITE_CONFIRMAR: ReglaLimite = { max: 10, ventanaMs: 10 * 60_000 };
@@ -293,7 +313,15 @@ async function evaluarEnTransaccion(tx: Transaction, uid: string, ppId: string, 
 
   // ---- 9. Topes.
   const exitos = await tx.get(col(COLLECTIONS.payouts).where("payoutAccountId", "==", cuenta.id).where("estado", "==", "success").limit(1));
-  const payoutsPyme = await tx.get(col(COLLECTIONS.payouts).where("ownerUid", "==", uid).limit(LIMITE_PAYOUTS_PYME));
+  // Solo los de hoy en Santiago (índice payouts ownerUid ASC + creadoEn DESC): una pyme con
+  // muchos payouts viejos ya no queda bloqueada. Si llega al límite, falla cerrado igual.
+  const payoutsPyme = await tx.get(
+    col(COLLECTIONS.payouts)
+      .where("ownerUid", "==", uid)
+      .where("creadoEn", ">=", inicioDiaSantiagoMs(ahora))
+      .orderBy("creadoEn", "desc")
+      .limit(LIMITE_PAYOUTS_PYME),
+  );
 
   if (pp.monto > TOPE_OPERACION_WALLET) return rechazo("tope_operacion", "tope_operacion");
 
@@ -306,8 +334,9 @@ async function evaluarEnTransaccion(tx: Transaction, uid: string, ppId: string, 
     const monto = d.get("monto");
     const creadoEn = d.get("creadoEn");
     if (estado === "fallido") continue;
-    // T-48: un monto ≤ 0 "devolvería" cupo, y un `creadoEn` NaN/Infinity rompe la fecha (o la
-    // manda a 1970): todo eso es ilegible, no se suma ni se ignora.
+    // T-48: un monto ≤ 0 "devolvería" cupo, y un `creadoEn` Infinity rompe la fecha: todo eso
+    // es ilegible, no se suma ni se ignora. (Un `creadoEn` NaN, no numérico o anterior a hoy no
+    // entra en el rango de la consulta: solo el servidor escribe payouts, siempre con `Date.now()`.)
     if (typeof monto !== "number" || !Number.isSafeInteger(monto) || monto <= 0 || typeof creadoEn !== "number" || !Number.isSafeInteger(creadoEn) || creadoEn <= 0) {
       ilegible = true;
       continue;

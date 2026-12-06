@@ -42,7 +42,7 @@ vi.mock("@/lib/data/payouts/proveedor", () => ({
 }));
 
 const { prepararPagoWallet, confirmarPagoWallet, reconsultarPagoWallet } = await import("./acciones");
-const { vistaPagoWallet, esperaCuentaNuevaMs, ESPERA_CUENTA_NUEVA_MS, emailSinteticoPayku } = await import("./servidor");
+const { vistaPagoWallet, esperaCuentaNuevaMs, ESPERA_CUENTA_NUEVA_MS, emailSinteticoPayku, inicioDiaSantiagoMs } = await import("./servidor");
 const { derivarClaveWallet, destinoHash, emitirFirmaWallet, hashFirma } = await import("./firma");
 const { MENSAJES_WALLET } = await import("./tipos");
 const { prepararPagos } = await import("@/lib/data/pagos/acciones");
@@ -772,9 +772,8 @@ describe("T-48: bordes exactos de los topes y del día de Santiago", () => {
     ["monto decimal", 1.5, undefined],
     ["monto como texto numérico", "1", undefined],
     ["monto Infinity", Number.POSITIVE_INFINITY, undefined],
-    ["creadoEn NaN", 1, Number.NaN],
     ["creadoEn Infinity", 1, Number.POSITIVE_INFINITY],
-    ["creadoEn decimal", 1, 1.5],
+    ["creadoEn decimal de hoy", 1, Date.parse("2026-12-05T15:00:00Z") + 0.5],
   ])("tope diario: un payout con %s no resta ni rompe: falla cerrado como ilegible", async (_n, monto, creadoEn) => {
     await escenario();
     sembrarPayout("pp-casi", "incierto", 999_000);
@@ -805,6 +804,61 @@ describe("T-48: bordes exactos de los topes y del día de Santiago", () => {
     // Día del cambio de hora (primer domingo de septiembre de 2026: 00:00 → 01:00).
     expect(hoySantiago(new Date(Date.parse("2026-09-06T03:59:59.999Z")))).toBe("2026-09-05");
     expect(hoySantiago(new Date(Date.parse("2026-09-06T04:00:00.000Z")))).toBe("2026-09-06");
+  });
+
+  it("T-49: una pyme con 250 payouts viejos ya no queda bloqueada (solo se leen los de hoy)", async () => {
+    await escenario();
+    for (let i = 0; i < 250; i++) sembrarPayout(`pp-viejo-${i}`, "success", 999_000, T0 - (i + 1) * DIA);
+    expect((await prepararPagoWallet(PP)).ok).toBe(true);
+  });
+
+  it("T-49: un payout de hoy cuenta, aunque haya cientos de días anteriores", async () => {
+    await escenario();
+    for (let i = 0; i < 250; i++) sembrarPayout(`pp-viejo-${i}`, "success", 999_000, T0 - (i + 1) * DIA);
+    sembrarPayout("pp-hoy", "pending", 999_000, T0 - 60_000);
+    expect(await prepararPagoWallet(PP)).toMatchObject({ ok: false, codigo: "tope_diario" });
+    expect(deWallet().at(-1)!.motivo).toBe("tope_diario");
+  });
+
+  it("T-49: si los payouts de HOY llegan al límite de lectura, sigue fallando cerrado", async () => {
+    await escenario();
+    for (let i = 0; i < 200; i++) sembrarPayout(`pp-hoy-${i}`, "fallido", 1, T0 - i * 1000);
+    expect(await prepararPagoWallet(PP)).toMatchObject({ ok: false, codigo: "tope_diario" });
+    expect(deWallet().at(-1)!.motivo).toBe("tope_diario_sin_lectura");
+  });
+
+  it("T-49: un creadoEn NaN, texto o anterior a hoy queda fuera del rango y no cuenta", async () => {
+    await escenario();
+    sembrarPayout("pp-nan", "pending", 999_000, Number.NaN);
+    sembrarPayout("pp-texto", "pending", 999_000, "2026-12-05");
+    sembrarPayout("pp-1970", "pending", 999_000, 1.5);
+    expect((await prepararPagoWallet(PP)).ok).toBe(true);
+  });
+
+  it("T-49: borde de medianoche Santiago con la consulta por rango (invierno, UTC−4)", async () => {
+    await escenario();
+    // 2026-07-01 00:00:00 en Santiago (horario de invierno) = 04:00:00Z.
+    const medianoche = Date.parse("2026-07-01T04:00:00.000Z");
+    vi.setSystemTime(medianoche + 60_000);
+    h.sesion = sesionReciente(PYME);
+    parchar(COLLECTIONS.payoutAccounts, cuentaActiva().id, { activadaEn: medianoche - 2 * DIA });
+    sembrarPayout("pp-ayer", "success", 999_000, medianoche - 1);
+    expect((await prepararPagoWallet(PP)).ok).toBe(true);
+    sembrarPayout("pp-hoy", "pending", 999_000, medianoche);
+    expect(await prepararPagoWallet(PP)).toMatchObject({ ok: false, codigo: "tope_diario" });
+  });
+
+  it.each<[string, string, string]>([
+    ["verano (UTC−3)", "2026-12-06T15:00:00.000Z", "2026-12-06T03:00:00.000Z"],
+    ["invierno (UTC−4)", "2026-07-01T12:00:00.000Z", "2026-07-01T04:00:00.000Z"],
+    ["justo a medianoche", "2026-12-06T03:00:00.000Z", "2026-12-06T03:00:00.000Z"],
+    ["1 ms antes de medianoche", "2026-12-06T02:59:59.999Z", "2026-12-05T03:00:00.000Z"],
+    // Primer domingo de septiembre de 2026: 00:00 → 01:00 (la medianoche no existe; el día parte 01:00 −03 = 04:00Z).
+    ["día del cambio a verano", "2026-09-06T15:00:00.000Z", "2026-09-06T04:00:00.000Z"],
+    // Primer domingo de abril de 2026: 00:00 → 23:00 del sábado (el sábado dura 25 h; el domingo parte 00:00 −04 = 04:00Z).
+    ["día del cambio a invierno", "2026-04-05T15:00:00.000Z", "2026-04-05T04:00:00.000Z"],
+  ])("inicioDiaSantiagoMs en %s", (_n, ahora, inicio) => {
+    expect(new Date(inicioDiaSantiagoMs(Date.parse(ahora))).toISOString()).toBe(inicio);
   });
 
   it("cuenta nueva: activadaEn exactamente hace 24 h pasa; 1 ms menos o en el futuro, espera", async () => {
