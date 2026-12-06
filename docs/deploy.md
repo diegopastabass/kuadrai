@@ -150,3 +150,77 @@ Con `minInstances: 0` no hay instancias encendidas en reposo. Para el tráfico d
 | Cloud KMS | **No se usa** (ADR-0009) | — |
 
 Primera instancia en frío: unos segundos de arranque; se acepta para la demo. Al terminar la hackathon: borrar el backend o bajar `maxInstances`, y desvincular la facturación si no se sigue (ADR-0007).
+
+## 10. Cargar datos de demo (seed remoto, T-51)
+
+Carga en el proyecto real los mismos datos **100 % sintéticos** del seed de emuladores (Camila, Rodrigo, Paula y Diego, con emails `@demo.kuadrai.test`). Lo corre **a mano** una persona con acceso al proyecto, después de los pasos 2 y 4, y con aprobación del líder (escribe en la base de producción). Nunca lo corre CI ni un agente.
+
+Qué hace y qué no:
+
+- Usa la **misma KEK y los mismos peppers que App Hosting**. Si no, la app no abre los campos cifrados (KEK) ni calzan los blind index, los links de confirmación y la firma del mandato (peppers). Por eso se leen de Secret Manager y no se generan.
+- Sella con `EnvKeyWrapper` (versión `env:v1`, ADR-0009). Rechaza la KEK, los peppers y la contraseña de los emuladores.
+- Solo escribe los ids deterministas del seed y usuarios `seed-*` con email del dominio de demo. Antes de escribir **verifica todo**: si un documento del seed ya existe con otro dueño, si el uid de un usuario del seed existe en Auth sin la marca `demo`, o si su email lo usa otra cuenta, **aborta sin escribir nada**.
+- Es idempotente: correrlo de nuevo vuelve los documentos del seed a su estado inicial (fechas relativas a hoy). No toca lo que la app creó durante la demo (otros ids) ni la cadena de auditoría: un cobro del seed ya pagado puede volver a quedar "pagable" (solo sandbox) y el estado quedar desalineado con la auditoría. Para una demo limpia, mejor partir de un proyecto sin uso.
+- Los usuarios quedan con la contraseña de `KUADRAI_DEMO_PASSWORD` y el custom claim `{ roles, demo: true }`.
+- Imprime solo conteos. Nunca imprime secretos ni la contraseña.
+
+### 10.1 Requisitos
+
+- [ ] `gcloud` con sesión en una cuenta con acceso al proyecto: `gcloud auth login`.
+- [ ] Credenciales de aplicación (ADC) para el Admin SDK, con el proyecto de cuota:
+  ```powershell
+  gcloud auth application-default login
+  gcloud auth application-default set-quota-project kuadrai
+  ```
+- [ ] Tu cuenta necesita leer los tres secretos (`roles/secretmanager.secretAccessor`, o ser owner) y escribir en Firestore y Auth (`roles/firebase.admin` o owner). Si te dieron `secretAccessor` solo para esto, quítalo al terminar (ADR-0009: nadie más que el backend debería tenerlo).
+- [ ] Una **PowerShell nueva**, solo para esto, desde la raíz del repo. Sin emuladores en la sesión.
+
+### 10.2 Cargar los secretos en la sesión (sin verlos ni guardarlos)
+
+Cada valor va directo de `gcloud` a una variable de entorno **de esta sesión**: no se imprime, no se escribe en un archivo y el historial guarda el comando, no el valor. La contraseña de demo se escribe oculta con `Read-Host -AsSecureString` (al menos 12 caracteres y distinta de la del emulador). Genérala **aleatoria** con el gestor de contraseñas del equipo; no reutilices una contraseña personal ni de otro servicio, no la publiques junto a la URL y rótala con otra corrida al terminar la demo. Es la que se usa para entrar con los usuarios de demo.
+
+Usa una ventana de PowerShell **dedicada**: las variables las heredan todos los procesos hijos, así que no corras otros comandos (`pnpm install`, scripts, `npx`) en ella mientras tenga los secretos.
+
+```powershell
+Remove-Item Env:FIRESTORE_EMULATOR_HOST, Env:FIREBASE_AUTH_EMULATOR_HOST, Env:FIREBASE_STORAGE_EMULATOR_HOST, Env:FIREBASE_EMULATOR_HUB, Env:GCLOUD_PROJECT -ErrorAction SilentlyContinue
+$env:KUADRAI_KEK_B64            = (gcloud secrets versions access latest --secret=kuadrai-kek-b64 --project=kuadrai)
+$env:KUADRAI_PEPPER_BLIND_INDEX = (gcloud secrets versions access latest --secret=kuadrai-pepper-blind-index --project=kuadrai)
+$env:KUADRAI_PEPPER_TOKENS      = (gcloud secrets versions access latest --secret=kuadrai-pepper-tokens --project=kuadrai)
+$clave = Read-Host -AsSecureString "Contraseña de los usuarios de demo"
+$env:KUADRAI_DEMO_PASSWORD = [System.Net.NetworkCredential]::new("", $clave).Password
+Remove-Variable clave
+```
+
+No hagas `echo $env:...` ni `Get-ChildItem Env:` en esta ventana. Si un secreto tiene más de una versión, usa la misma versión que tiene el backend (por defecto `latest`).
+
+### 10.3 Simular y cargar
+
+Primero en modo simulación (solo lee y cuenta lo que escribiría):
+
+```powershell
+pnpm --filter @kuadrai/seed seed:remoto -- --proyecto kuadrai --confirmo-proyecto-real kuadrai --simular
+```
+
+Si no hay conflictos y los conteos se ven bien, carga de verdad:
+
+```powershell
+pnpm --filter @kuadrai/seed seed:remoto -- --proyecto kuadrai --confirmo-proyecto-real kuadrai
+```
+
+- Si aborta por configuración, el mensaje dice qué variable o argumento falta o está mal, nunca su valor.
+- Si aborta por conflicto, lista las rutas del seed afectadas (ids sintéticos) y **no escribió nada**. No borres a mano datos que no reconozcas: avisa al líder.
+- Prueba de humo: entra en la app con `camila@demo.kuadrai.test` y la contraseña de demo; en `/dashboard` deben verse sus cobros, sin errores de descifrado en los logs.
+
+### 10.4 Al terminar: borrar los secretos de la sesión
+
+```powershell
+Remove-Item Env:KUADRAI_KEK_B64, Env:KUADRAI_PEPPER_BLIND_INDEX, Env:KUADRAI_PEPPER_TOKENS, Env:KUADRAI_DEMO_PASSWORD -ErrorAction SilentlyContinue
+```
+
+Y cierra la ventana de PowerShell. Después:
+
+- [ ] `gcloud auth application-default revoke` (la credencial de ADC queda en `%APPDATA%gcloud` con alcance amplio).
+- [ ] Quita el rol `secretAccessor` si se dio solo para esto.
+- [ ] Revisa en los registros de auditoría de Secret Manager (§6.1) que solo hubo los accesos esperados.
+
+Si alguien con la contraseña de demo cambió el email de un usuario `seed-*`, la siguiente corrida aborta ("ya existe en Auth con otro email"): borra ese usuario `seed-*` (con claim `demo`) desde la consola de Authentication y vuelve a correr el seed.

@@ -28,7 +28,7 @@ Los peppers (`KUADRAI_PEPPER_BLIND_INDEX`, `KUADRAI_PEPPER_TOKENS`) ya venían d
 
 ## Consecuencias
 - La app despliega sin dependencias nuevas y con costo ~0.
-- La KEK está tan protegida como el secreto: acceso de la cuenta de servicio del backend; nadie más con `secretAccessor`. Ojo: los **Owner** del proyecto (o cualquier rol con `secretmanager.versions.access`) y **quien pueda hacer merge a `main` y lanzar un rollout** (el código desplegado lee `process.env`) equivalen a acceso a la KEK. Se activan los registros de auditoría de lectura de Secret Manager (`docs/deploy.md` §6.1). Se excluyen de Cloud Logging las URLs con tokens (`docs/deploy.md` §6).
+- La KEK está tan protegida como el secreto: acceso de la cuenta de servicio del backend; nadie más con `secretAccessor`, salvo quien corre el seed remoto (`docs/deploy.md` §10), de forma temporal y con aprobación del líder. Ojo: los **Owner** del proyecto (o cualquier rol con `secretmanager.versions.access`) y **quien pueda hacer merge a `main` y lanzar un rollout** (el código desplegado lee `process.env`) equivalen a acceso a la KEK. Se activan los registros de auditoría de lectura de Secret Manager (`docs/deploy.md` §6.1). Se excluyen de Cloud Logging las URLs con tokens (`docs/deploy.md` §6).
 - Regenerar la KEK deja ilegibles los campos ya cifrados: no se rota durante la demo.
 - **No apto para datos reales.** Antes de datos de personas reales hay que migrar a KMS.
 

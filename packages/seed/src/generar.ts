@@ -66,6 +66,17 @@ export interface OpcionesSeed {
   sealer: FieldSealer;
   /** Instante de referencia (ms). Todas las fechas del seed son relativas a él. */
   ahora: number;
+  /**
+   * Peppers del proyecto real (seed remoto, T-51). Sin esto se usan los de demo de los
+   * emuladores. Deben ser LOS MISMOS que App Hosting o los índices y firmas no calzan.
+   */
+  peppers?: PeppersSeed;
+}
+
+/** Peppers de blind index y de tokens, como strings (la app los usa como bytes UTF-8). */
+export interface PeppersSeed {
+  blindIndex: string;
+  tokens: string;
 }
 
 export const UIDS = {
@@ -78,18 +89,18 @@ export const UIDS = {
 /** Número de WhatsApp de demo vinculado a Camila (sintético, rango 9 0000; T-45). */
 export const TELEFONO_WHATSAPP_DEMO = "+56900007777";
 
-/** Blind index de RUT con el pepper de demo (prefijo `rut:v1:` lo pone `blindIndexRut`). */
-export function indiceRut(rut: string): string {
-  return blindIndexRut(rut, PEPPER_BLIND_INDEX_DEMO);
+/** Blind index de RUT (pepper de demo por defecto; el prefijo `rut:v1:` lo pone `blindIndexRut`). */
+export function indiceRut(rut: string, pepper: string = PEPPER_BLIND_INDEX_DEMO): string {
+  return blindIndexRut(rut, pepper);
 }
 
 /**
  * Blind index del par banco + cuenta: MISMA fórmula que `indiceCuenta` de
  * apps/web/src/lib/data/cuenta-cobro/servidor.ts (dominio `cuenta:v1:`, sin ceros a la izquierda).
  */
-export function indiceCuentaBancaria(bancoCodigo: string, numeroCuenta: string): string {
+export function indiceCuentaBancaria(bancoCodigo: string, numeroCuenta: string, pepper: string = PEPPER_BLIND_INDEX_DEMO): string {
   const numero = numeroCuenta.replace(/^0+(?=\d)/, "");
-  return blindIndex(`cuenta:v1:${bancoCodigo.padStart(4, "0")}:${numero}`, PEPPER_BLIND_INDEX_DEMO);
+  return blindIndex(`cuenta:v1:${bancoCodigo.padStart(4, "0")}:${numero}`, pepper);
 }
 
 /** Id determinista de la cuenta de cobro: MISMA fórmula que `idCuentaCobro` del servidor. */
@@ -103,8 +114,8 @@ export function normalizarTelefono(telefono: string): string {
 }
 
 /** Blind index de teléfono: `blindIndex("tel:v1:" + normalizado, pepper)`. */
-export function indiceTelefono(telefono: string): string {
-  return blindIndex(`tel:v1:${normalizarTelefono(telefono)}`, PEPPER_BLIND_INDEX_DEMO);
+export function indiceTelefono(telefono: string, pepper: string = PEPPER_BLIND_INDEX_DEMO): string {
+  return blindIndex(`tel:v1:${normalizarTelefono(telefono)}`, pepper);
 }
 
 interface Esquema<T> {
@@ -133,6 +144,12 @@ class Acumulador {
 
 export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
   const { sealer, ahora } = opts;
+  // Peppers: los de demo salvo que se inyecten (seed remoto, T-51). Deben ser los mismos que usa la app.
+  const pepperBlindIndex = opts.peppers?.blindIndex ?? PEPPER_BLIND_INDEX_DEMO;
+  const pepperTokens = opts.peppers?.tokens ?? PEPPER_TOKENS_DEMO;
+  const idxRut = (rut: string): string => indiceRut(rut, pepperBlindIndex);
+  const idxTel = (tel: string): string => indiceTelefono(tel, pepperBlindIndex);
+  const idxCuenta = (banco: string, numero: string): string => indiceCuentaBancaria(banco, numero, pepperBlindIndex);
   if (!Number.isSafeInteger(ahora) || ahora < 100 * DIA_MS) throw new RangeError("`ahora` debe ser un instante en ms");
 
   const prng: Prng = mulberry32(SEMILLA_SEED);
@@ -206,7 +223,7 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
       llevaContabilidad: p.contabilidad,
       inicioActividades: true,
       rutSealed: await sellar(p.u.uid, COLLECTIONS.users, p.u.uid, p.rut.normalizado),
-      rutIndex: indiceRut(p.rut.normalizado),
+      rutIndex: idxRut(p.rut.normalizado),
       creadoEn: t(p.dias),
     });
     acc.registrar(COLLECTIONS.users, perfil.uid, perfil.uid, perfil as unknown as Record<string, unknown>);
@@ -229,7 +246,7 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
       tipo,
       retieneHonorarios,
       ...(pii.rut
-        ? { rutSealed: await sellar(ownerUid, col, id, pii.rut.normalizado), rutIndex: indiceRut(pii.rut.normalizado) }
+        ? { rutSealed: await sellar(ownerUid, col, id, pii.rut.normalizado), rutIndex: idxRut(pii.rut.normalizado) }
         : {}),
       ...(pii.contacto ? { contactoSealed: await sellar(ownerUid, col, id, pii.contacto) } : {}),
       ...(uidVinculado ? { uidVinculado } : {}),
@@ -352,7 +369,7 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
     agreementId: agreement.id,
     entryIds,
     // Solo el HMAC del token de un solo uso (el token nunca se guarda).
-    tokenHash: hmacHex(PEPPER_TOKENS_DEMO, `token-demo:${confirmationId}`),
+    tokenHash: hmacHex(pepperTokens, `token-demo:${confirmationId}`),
     expiraEn: t(-7),
     usadoEn: t(-12),
     decision: "confirmado",
@@ -371,7 +388,7 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
     folio: folioBheDiego,
     fechaEmision: fechaBoletaDiego,
     agreementId: agreement.id,
-    emisorRutIndex: indiceRut(rutDiego.normalizado),
+    emisorRutIndex: idxRut(rutDiego.normalizado),
     periodo: { desde: confirmados[0]!, hasta: confirmados[confirmados.length - 1]! },
     bruto: retDiego.bruto,
     retencion: retDiego.retencion,
@@ -391,7 +408,7 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
     tipo: "BHE",
     folio: folioBhePaula,
     fechaEmision: fechaBoletaPaula,
-    emisorRutIndex: indiceRut(rutPaula.normalizado),
+    emisorRutIndex: idxRut(rutPaula.normalizado),
     bruto: retPaula.bruto,
     retencion: retPaula.retencion,
     liquido: retPaula.liquido,
@@ -516,7 +533,7 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
       glosaEnmascarada: m.glosaEnmascarada,
       glosaSealed: await sellar(m.owner, col, m.id, m.glosaOriginal),
       ...(m.rutOrigen
-        ? { rutOrigenSealed: await sellar(m.owner, col, m.id, m.rutOrigen.normalizado), rutOrigenIndex: indiceRut(m.rutOrigen.normalizado) }
+        ? { rutOrigenSealed: await sellar(m.owner, col, m.id, m.rutOrigen.normalizado), rutOrigenIndex: idxRut(m.rutOrigen.normalizado) }
         : {}),
       ...(m.nombreOrigen ? { nombreOrigen: m.nombreOrigen } : {}),
       banco: m.banco ?? "Banco Demo",
@@ -623,7 +640,7 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
   acc.agregar(COLLECTIONS.aliases, AliasSchema, {
     ...base("alias-diego", UIDS.diego, -60, -1),
     telefonoSealed: await sellar(UIDS.diego, COLLECTIONS.aliases, "alias-diego", telDiego),
-    telefonoIndex: indiceTelefono(telDiego),
+    telefonoIndex: idxTel(telDiego),
     nombreVisible: "Diego · Desarrollador",
     destinoSealed: await sellar(UIDS.diego, COLLECTIONS.aliases, "alias-diego", `Banco Demo · Cuenta Corriente ${ctaDiego} · ${rutDiego.normalizado}`),
     destinoUltimos4: ult4(ctaDiego),
@@ -735,7 +752,7 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
     ...base(confirmationId2, UIDS.diego, -7, -6),
     agreementId: agreement.id,
     entryIds: entryIds2,
-    tokenHash: hmacHex(PEPPER_TOKENS_DEMO, `token-demo:${confirmationId2}`),
+    tokenHash: hmacHex(pepperTokens, `token-demo:${confirmationId2}`),
     expiraEn: t(0),
     usadoEn: t(-6),
     decision: "confirmado",
@@ -750,7 +767,7 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
     folio: folio(100, 999),
     fechaEmision: fechaBoletaDiego2,
     agreementId: agreement.id,
-    emisorRutIndex: indiceRut(rutDiego.normalizado),
+    emisorRutIndex: idxRut(rutDiego.normalizado),
     periodo: { desde: periodo2[0]!, hasta: periodo2[periodo2.length - 1]! },
     bruto: retDiego2.bruto,
     retencion: retDiego2.retencion,
@@ -782,8 +799,8 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
   };
   acc.agregar(COLLECTIONS.mandates, MandateSchema, {
     ...contenidoMandato,
-    // JWS HS256 real con la subclave del pepper de DEMO: el servidor (emulador) lo acepta.
-    firma: firmarMandato(derivarClaveMandato(PEPPER_TOKENS_DEMO), UIDS.rodrigo, contenidoMandato, t(-2)),
+    // JWS HS256 real con la subclave del pepper de tokens (demo en emuladores; el real en el seed remoto).
+    firma: firmarMandato(derivarClaveMandato(pepperTokens), UIDS.rodrigo, contenidoMandato, t(-2)),
   });
 
   // ---------------------------------------------------------------- Cuenta de cobro de Diego (T-44c)
@@ -793,7 +810,7 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
   // Número sintético; no usa el PRNG para no mover la secuencia de los datos anteriores.
   const bancoDiego = { codigo: "0001", nombre: "Banco de Chile" };
   const numeroCuentaDiego = "00123450987";
-  const cuentaIndexDiego = indiceCuentaBancaria(bancoDiego.codigo, numeroCuentaDiego);
+  const cuentaIndexDiego = idxCuenta(bancoDiego.codigo, numeroCuentaDiego);
   const idCuentaDiego = idCuentaCobroSeed(UIDS.diego, cuentaIndexDiego);
   acc.agregar(COLLECTIONS.payoutAccounts, PayoutAccountSchema, {
     ...base(idCuentaDiego, UIDS.diego, -30),
@@ -804,7 +821,7 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
     titularNombreSealed: await sellar(UIDS.diego, COLLECTIONS.payoutAccounts, idCuentaDiego, "Diego Morales Demo"),
     titularRutSealed: await sellar(UIDS.diego, COLLECTIONS.payoutAccounts, idCuentaDiego, rutDiego.normalizado),
     numeroCuentaSealed: await sellar(UIDS.diego, COLLECTIONS.payoutAccounts, idCuentaDiego, numeroCuentaDiego),
-    titularRutIndex: indiceRut(rutDiego.normalizado),
+    titularRutIndex: idxRut(rutDiego.normalizado),
     cuentaIndex: cuentaIndexDiego,
     estado: "activa",
     activadaEn: t(-30),
@@ -869,7 +886,7 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
   // id del documento es su blind index `tel:v1:` (misma fórmula que el servidor). Dos mensajes
   // de ejemplo con el contenido sellado. No usa el PRNG para no mover la secuencia anterior.
   const telWhatsAppCamila = TELEFONO_WHATSAPP_DEMO;
-  const indiceWaCamila = indiceTelefono(telWhatsAppCamila);
+  const indiceWaCamila = idxTel(telWhatsAppCamila);
   acc.agregar(COLLECTIONS.waVinculos, WaVinculoSchema, {
     ...base(indiceWaCamila, UIDS.camila, -7),
     telefonoIndex: indiceWaCamila,
