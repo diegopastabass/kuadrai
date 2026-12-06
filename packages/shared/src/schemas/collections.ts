@@ -47,6 +47,17 @@ export const COLLECTIONS = {
   negotiations: "negotiations",
   // Riesgo (E-11): alertas con retención interna
   alerts: "alerts",
+  // Canal WhatsApp (T-45, solo mock): todo solo servidor; el teléfono va sellado y con blind index `tel:v1:`
+  /** Vínculo teléfono ↔ uid, waVinculos/{telefonoIndex}: solo servidor. */
+  waVinculos: "waVinculos",
+  /** Vinculación pendiente con código de 6 dígitos (hash, TTL 10 min), waVinculaciones/{uid}: solo servidor. */
+  waVinculaciones: "waVinculaciones",
+  /** Mensajes de la conversación (entrantes y salientes del mock), contenido sellado: solo servidor. */
+  waMensajes: "waMensajes",
+  /** Idempotencia del webhook por wamid, waEventos/{sha256}: solo servidor. */
+  waEventos: "waEventos",
+  /** Propuestas de venta por WhatsApp con token de un solo uso (hash, TTL 10 min): solo servidor. */
+  waPropuestas: "waPropuestas",
 } as const;
 
 export type CollectionName = (typeof COLLECTIONS)[keyof typeof COLLECTIONS];
@@ -89,4 +100,9 @@ export const SERVER_ONLY_COLLECTIONS = [
   COLLECTIONS.payoutAccountIndex,
   COLLECTIONS.payouts,
   COLLECTIONS.idempotency,
+  COLLECTIONS.waVinculos,
+  COLLECTIONS.waVinculaciones,
+  COLLECTIONS.waMensajes,
+  COLLECTIONS.waEventos,
+  COLLECTIONS.waPropuestas,
 ] as const;

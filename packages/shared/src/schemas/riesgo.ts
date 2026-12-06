@@ -20,6 +20,13 @@ export const TipoAlertaSchema = z.enum([
    * retención: solo PROPONE el reembolso; kuadrAI no lo ejecuta.
    */
   "posible_pago_doble",
+  /**
+   * Mensaje de WhatsApp con señales de estafa (T-45, HU-FRA-03): urgencia, cambio
+   * de cuenta, datos bancarios o comprobante. El `resumen` lista solo las señales,
+   * nunca el texto del mensaje ni datos bancarios. Sin retención: como toda alerta
+   * abierta, frena preparar pagos hasta que la persona la revise.
+   */
+  "whatsapp_sospechoso",
 ]);
 
 export const EstadoAlertaSchema = z.enum([

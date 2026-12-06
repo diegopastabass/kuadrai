@@ -25,6 +25,8 @@ import {
   ServiceEntrySchema,
   TaxDocumentSchema,
   UserProfileSchema,
+  WaMensajeSchema,
+  WaVinculoSchema,
   type SealedBox,
 } from "@kuadrai/shared";
 // Import relativo solo en el test: @kuadrai/seed no depende de @kuadrai/agents (el detector es puro).
@@ -32,7 +34,7 @@ import { detectarComprasSospechosas, severidadDe } from "../../agents/src/riesgo
 import { verificarMandato } from "../../agents/src/mandatos/verificar";
 import { derivarClaveMandato, evaluarPagoPreparado, verificarFirmaMandato } from "../../agents/src/pagos";
 import { PEPPER_TOKENS_DEMO } from "./credenciales-demo";
-import { generarSeed, idCuentaCobroSeed, indiceCuentaBancaria, indiceRut } from "./generar";
+import { generarSeed, idCuentaCobroSeed, indiceCuentaBancaria, indiceRut, indiceTelefono, TELEFONO_WHATSAPP_DEMO } from "./generar";
 import { esRutSintetico } from "./rut-sintetico";
 import { conteosPorColeccion, type Seed } from "./tipos";
 import { calcularRetencion, panSinteticoInvalido, pasaLuhn, tasaRetencionBp } from "./util";
@@ -92,6 +94,8 @@ const ESQUEMAS: Record<string, { parse(d: unknown): unknown }> = {
   [COLLECTIONS.payoutAccountIndex]: PayoutAccountIndexSchema,
   [COLLECTIONS.preparedPayments]: PreparedPaymentSchema,
   [COLLECTIONS.payouts]: PayoutSchema,
+  [COLLECTIONS.waVinculos]: WaVinculoSchema,
+  [COLLECTIONS.waMensajes]: WaMensajeSchema,
 };
 
 const docs = (seed: Seed, coleccion: string) => seed.documentos.filter((d) => d.coleccion === coleccion).map((d) => d.data as Record<string, unknown>);
@@ -393,5 +397,21 @@ describe("payout histórico de la wallet (T-44c, demo)", () => {
     const demo = ChargeSchema.parse(docs(seed, COLLECTIONS.charges).find((c) => c.id === "chg-diego-002"));
     expect(demo.monto).toBeGreaterThan(100_000);
     expect(demo.monto).toBeLessThanOrEqual(300_000);
+  });
+});
+
+describe("WhatsApp simulado del seed (T-45)", () => {
+  it("Camila tiene su número de demo vinculado por blind index tel:v1:, sellado y sin el número en claro", async () => {
+    const { seed, llamadas } = await correr();
+    const vinculos = seed.documentos.filter((d) => d.coleccion === COLLECTIONS.waVinculos);
+    expect(vinculos).toHaveLength(1);
+    const indice = indiceTelefono(TELEFONO_WHATSAPP_DEMO);
+    expect(vinculos[0]).toMatchObject({ id: indice, ownerUid: "seed-camila", data: { telefonoIndex: indice, estado: "activo" } });
+    expect(llamadas).toContainEqual({ plain: TELEFONO_WHATSAPP_DEMO, aad: `seed-camila:waVinculos/${indice}` });
+    const mensajes = seed.documentos.filter((d) => d.coleccion === COLLECTIONS.waMensajes);
+    expect(mensajes.map((m) => m.data.direccion)).toEqual(["entrante", "saliente"]);
+    const crudo = JSON.stringify(seed.documentos.filter((d) => d.coleccion.startsWith("wa")));
+    expect(crudo).not.toContain("56900007777");
+    expect(crudo).not.toContain("Hola");
   });
 });

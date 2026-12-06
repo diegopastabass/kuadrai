@@ -35,6 +35,8 @@ import {
   ServiceEntrySchema,
   TaxDocumentSchema,
   UserProfileSchema,
+  WaMensajeSchema,
+  WaVinculoSchema,
   clp,
   formatearClp,
   type CollectionName,
@@ -72,6 +74,9 @@ export const UIDS = {
   paula: "seed-paula",
   diego: "seed-diego",
 } as const;
+
+/** Número de WhatsApp de demo vinculado a Camila (sintético, rango 9 0000; T-45). */
+export const TELEFONO_WHATSAPP_DEMO = "+56900007777";
 
 /** Blind index de RUT con el pepper de demo (prefijo `rut:v1:` lo pone `blindIndexRut`). */
 export function indiceRut(rut: string): string {
@@ -857,6 +862,39 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
     firmaHash: createHash("sha256").update(`seed-firma-wallet:${ppHistorico}`).digest("hex"),
     ultimaReconsultaEn: t(diasHistorico),
   });
+
+  // ---------------------------------------------------------------- WhatsApp simulado (T-45)
+  // Camila tiene su número de demo vinculado (sintético, rango 9 0000) para usar el simulador
+  // sin pasar por el código. El teléfono va sellado con AAD = uid + "waVinculos/{índice}" y el
+  // id del documento es su blind index `tel:v1:` (misma fórmula que el servidor). Dos mensajes
+  // de ejemplo con el contenido sellado. No usa el PRNG para no mover la secuencia anterior.
+  const telWhatsAppCamila = TELEFONO_WHATSAPP_DEMO;
+  const indiceWaCamila = indiceTelefono(telWhatsAppCamila);
+  acc.agregar(COLLECTIONS.waVinculos, WaVinculoSchema, {
+    ...base(indiceWaCamila, UIDS.camila, -7),
+    telefonoIndex: indiceWaCamila,
+    telefonoSealed: await sellar(UIDS.camila, COLLECTIONS.waVinculos, indiceWaCamila, telWhatsAppCamila),
+    estado: "activo",
+    vinculadoEn: t(-7),
+  });
+  const mensajesDemo: Array<{ id: string; direccion: "entrante" | "saliente"; texto: string; dias: number }> = [
+    { id: "wa-msg-camila-01", direccion: "entrante", texto: "Hola", dias: -1 },
+    {
+      id: "wa-msg-camila-02",
+      direccion: "saliente",
+      texto:
+        "Puedo crear un link de cobro de una venta. Escríbela así: “véndele 3 tortas a la Sra. Ana a $12.000 c/u”. Si te llegó un mensaje raro pidiendo plata, reenvíamelo y lo reviso.",
+      dias: -1 + 1 / 86_400,
+    },
+  ];
+  for (const m of mensajesDemo) {
+    acc.agregar(COLLECTIONS.waMensajes, WaMensajeSchema, {
+      ...base(m.id, UIDS.camila, m.dias),
+      direccion: m.direccion,
+      contenidoSealed: await sellar(UIDS.camila, COLLECTIONS.waMensajes, m.id, JSON.stringify({ texto: m.texto })),
+      ts: t(m.dias),
+    });
+  }
 
   return { usuarios, documentos: acc.docs };
 }

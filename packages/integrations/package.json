@@ -7,7 +7,8 @@
     "./payku": "./src/payku/index.ts",
     "./sii": "./src/sii/index.ts",
     "./open-finance": "./src/open-finance/index.ts",
-    "./razon-social": "./src/razon-social/index.ts"
+    "./razon-social": "./src/razon-social/index.ts",
+    "./whatsapp": "./src/whatsapp/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

@@ -24,3 +24,22 @@ describe("PaymentProvider", () => {
     expect(CrearCobroInputSchema.safeParse({ ...ok, monto: 10.5 }).success).toBe(false);
   });
 });
+
+describe("MessagingChannel (T-45)", () => {
+  it("botones: 1 a 3, título de hasta 20 y id sin espacios", async () => {
+    const { BotonesRespuestaSchema } = await import("./index");
+    const b = (id: string, titulo = "Confirmar") => ({ id, titulo });
+    expect(BotonesRespuestaSchema.safeParse([b("a")]).success).toBe(true);
+    expect(BotonesRespuestaSchema.safeParse([]).success).toBe(false);
+    expect(BotonesRespuestaSchema.safeParse([b("a"), b("b"), b("c"), b("d")]).success).toBe(false);
+    expect(BotonesRespuestaSchema.safeParse([b("a", "x".repeat(21))]).success).toBe(false);
+    expect(BotonesRespuestaSchema.safeParse([b("con espacio")]).success).toBe(false);
+  });
+  it("el mensaje entrante exige un teléfono E.164 en dígitos y un ts entero", async () => {
+    const { MensajeEntranteSchema } = await import("./index");
+    const ok = { wamid: "wamid.x", desde: "56900001234", texto: "hola", ts: 1 };
+    expect(MensajeEntranteSchema.safeParse(ok).success).toBe(true);
+    expect(MensajeEntranteSchema.safeParse({ ...ok, desde: "+56900001234" }).success).toBe(false);
+    expect(MensajeEntranteSchema.safeParse({ ...ok, ts: 1.5 }).success).toBe(false);
+  });
+});
