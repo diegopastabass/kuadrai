@@ -75,6 +75,60 @@
   animation: asomaMarca 480ms var(--ease-out) 160ms backwards;
 }
 
+/* ---- Cuadre (pantalla de ingreso): tras dibujarse la línea, los corchetes se cierran sobre ella y quedan así */
+
+@keyframes cierraIzq {
+  to {
+    transform: translateX(6px);
+  }
+}
+
+@keyframes cierraDer {
+  to {
+    transform: translateX(-6px);
+  }
+}
+
+@keyframes estiraMatch {
+  50% {
+    transform: scaleX(1.22);
+  }
+  to {
+    transform: scaleX(1.1);
+  }
+}
+
+.conEntrada.cuadra .corcheteIzq {
+  animation:
+    llegaIzq 520ms var(--ease-out) backwards,
+    cierraIzq 280ms var(--ease-in-out) 820ms forwards;
+}
+
+.conEntrada.cuadra .corcheteDer {
+  animation:
+    llegaDer 520ms var(--ease-out) 40ms backwards,
+    cierraDer 280ms var(--ease-in-out) 820ms forwards;
+}
+
+.conEntrada.cuadra .match {
+  animation:
+    dibujaMatch 420ms var(--ease-in-out) 340ms backwards,
+    estiraMatch 360ms var(--ease-out) 820ms forwards;
+}
+
+/* Sin entrada: queda quieto en la posición final del cuadre (la pantalla que se desvanece en la app). */
+.cuadra:not(.conEntrada) .corcheteIzq {
+  transform: translateX(6px);
+}
+
+.cuadra:not(.conEntrada) .corcheteDer {
+  transform: translateX(-6px);
+}
+
+.cuadra:not(.conEntrada) .match {
+  transform: scaleX(1.1);
+}
+
 /* ---- Hover: los corchetes se cierran sobre la línea de match */
 
 @media (hover: hover) and (pointer: fine) {
@@ -98,7 +152,10 @@
   .conEntrada .corcheteIzq,
   .conEntrada .corcheteDer,
   .conEntrada .match,
-  .conEntrada .marca {
+  .conEntrada .marca,
+  .conEntrada.cuadra .corcheteIzq,
+  .conEntrada.cuadra .corcheteDer,
+  .conEntrada.cuadra .match {
     animation: none;
   }
 

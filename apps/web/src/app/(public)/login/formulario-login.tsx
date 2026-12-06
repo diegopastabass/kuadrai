@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -11,6 +11,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { authDelCliente } from "@/lib/firebase/client";
 import { destinoTrasLogin } from "@/lib/auth/politica";
+import { esperarIngreso, marcarIngreso, PantallaIngreso } from "@/components/ingreso/pantalla-ingreso";
 
 const ERROR_GENERICO = "No pudimos iniciar sesión. Revisa tu correo y contraseña e inténtalo de nuevo.";
 
@@ -21,6 +22,18 @@ export function FormularioLogin() {
   const [clave, setClave] = useState("");
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [ingresando, setIngresando] = useState(false);
+
+  // Next 16 guarda esta página oculta (con su estado) al navegar a la app; al
+  // ocultarla corre esta limpieza. Así, al volver tras cerrar sesión, el
+  // formulario está listo y no queda pegada la pantalla del logo.
+  useEffect(
+    () => () => {
+      setIngresando(false);
+      setCargando(false);
+    },
+    [],
+  );
 
   async function ingresar() {
     if (cargando) return;
@@ -43,7 +56,13 @@ export function FormularioLogin() {
       });
       if (!respuesta.ok) throw new Error("sesion");
       setClave("");
-      router.replace(destinoTrasLogin(params.get("next")));
+      // Pantalla del logo mientras se prepara la app; la app la desvanece al entrar.
+      const destino = destinoTrasLogin(params.get("next"));
+      setIngresando(true);
+      marcarIngreso();
+      router.prefetch(destino);
+      await esperarIngreso();
+      router.replace(destino);
       router.refresh();
     } catch {
       // Mensaje genérico: no distinguimos "usuario no existe" de "clave mala".
@@ -57,7 +76,8 @@ export function FormularioLogin() {
 
   return (
     <Stack gap={4} hAlign="stretch">
-      {error ? <Banner status="error" title={error} collapsible={false} /> : null}
+      {ingresando ? <PantallaIngreso fase="entra" /> : null}
+      {error ?<Banner status="error" title={error} collapsible={false} /> : null}
       <TextInput
         label="Correo electrónico"
         type="email"

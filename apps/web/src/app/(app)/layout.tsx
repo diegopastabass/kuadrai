@@ -3,6 +3,7 @@ import { Stack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { requerirSesion } from "@/lib/auth/session";
 import { obtenerPerfil } from "@/lib/data/inicio/consultas";
+import { SalidaIngreso } from "@/components/ingreso/pantalla-ingreso";
 import { NavegacionApp } from "./navegacion";
 
 /**
@@ -35,6 +36,8 @@ async function GuardiaSesion({ children }: { children: React.ReactNode }) {
   const perfil = await obtenerPerfil();
   return (
     <>
+      {/* Antes del menú: el menú corre a la derecha a lo que le sigue. */}
+      <SalidaIngreso />
       <NavegacionApp nombre={perfil.nombre} roles={perfil.roles} />
       {children}
     </>

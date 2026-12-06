@@ -1,0 +1,57 @@
+/* Pantalla del logo entre el login y la app. Solo tokens del tema. */
+
+.pantalla {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  background: var(--color-background-body);
+  color: var(--color-text-primary);
+  animation: aparece 180ms ease-out;
+}
+
+.lema {
+  margin: 0;
+  font-family: var(--font-family-code);
+  font-size: 14px;
+  color: var(--color-text-secondary);
+  animation: aparece 400ms ease-out 500ms backwards;
+}
+
+/* En la app: queda quieta un instante y se desvanece hacia arriba. */
+.sale {
+  animation: desvanece 420ms cubic-bezier(0.65, 0, 0.35, 1) 120ms forwards;
+  pointer-events: none;
+}
+
+.sale .lema {
+  animation: none;
+}
+
+@keyframes aparece {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes desvanece {
+  to {
+    opacity: 0;
+    transform: scale(1.02);
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pantalla,
+  .lema {
+    animation: none;
+  }
+  .sale {
+    animation: desvanece 1ms forwards;
+  }
+}

@@ -12,11 +12,22 @@ import estilos from "./logo.module.css";
  * - Al pasar el mouse (solo con puntero fino): los corchetes se cierran sobre la
  *   línea y esta se estira un poco.
  */
-export function LogoKuadrai({ alto = 36, entrada = false, etiqueta = "kuadrAI" }: { alto?: number; entrada?: boolean; etiqueta?: string }) {
+export function LogoKuadrai({
+  alto = 36,
+  entrada = false,
+  cuadra = false,
+  etiqueta = "kuadrAI",
+}: {
+  alto?: number;
+  entrada?: boolean;
+  /** Tras la entrada, los corchetes se cierran sobre la línea de match (pantalla de ingreso). */
+  cuadra?: boolean;
+  etiqueta?: string;
+}) {
   const ancho = Math.round((alto * 374.55) / 116);
   return (
     <svg
-      className={[estilos.logo, entrada ? estilos.conEntrada : ""].filter(Boolean).join(" ")}
+      className={[estilos.logo, entrada ? estilos.conEntrada : "", cuadra ? estilos.cuadra : ""].filter(Boolean).join(" ")}
       width={ancho}
       height={alto}
       viewBox="-8 -8 374.55 116"
