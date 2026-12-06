@@ -2,7 +2,7 @@ import { inflateRawSync } from "node:zlib";
 
 /**
  * Lector mínimo de XLSX (T-13), sin dependencias: abre el ZIP con `node:zlib`
- * y lee las hojas con expresiones acotadas. Solo devuelve celdas (texto o
+ * y recorre las hojas en tiempo lineal. Solo devuelve celdas (texto o
  * número): ignora estilos, fórmulas y todo lo demás.
  *
  * Defensas:
@@ -11,6 +11,10 @@ import { inflateRawSync } from "node:zlib";
  *   corta con `maxOutputLength`). Así no hay bombas de descompresión.
  * - XML: se rechaza cualquier `<!DOCTYPE` o `<!ENTITY` (sin XXE ni "billion
  *   laughs"); las entidades se decodifican a mano, solo las 5 estándar y las numéricas.
+ * - Tiempo lineal (T-62, security-auditor): las etiquetas se recorren con `indexOf`
+ *   (`elementos`), nunca con regex de búsqueda libre. Una etiqueta sin cerrar o una
+ *   apertura de más de 1 KB rechaza el archivo al tiro; antes se reintentaba desde
+ *   cada posición (O(n²)) y un .xlsx de ~1 KB colgaba el servidor.
  */
 
 export type CodigoErrorXlsx = "xlsx_invalido" | "xlsx_muy_grande";
@@ -41,8 +45,8 @@ export interface LimitesXlsx {
 
 export const LIMITES_XLSX: LimitesXlsx = {
   maxEntradas: 300,
-  maxBytesEntrada: 8 * 1024 * 1024,
-  maxBytesTotal: 16 * 1024 * 1024,
+  maxBytesEntrada: 2 * 1024 * 1024,
+  maxBytesTotal: 4 * 1024 * 1024,
   maxHojas: 6,
   maxFilas: 2_000,
   maxColumnas: 60,
@@ -170,23 +174,84 @@ export function decodificarEntidades(texto: string): string {
   });
 }
 
+/** Largo máximo de una etiqueta de apertura (`<c r="A1" s="3" t="s">` mide ~25). */
+const MAX_ETIQUETA = 1_024;
+
+interface Elemento {
+  /** Lo que va entre el nombre y el `>` (sin el `/` final si es autocerrada). */
+  attrs: string;
+  /** Contenido entre la apertura y el cierre ("" si es autocerrada). */
+  contenido: string;
+}
+
+/**
+ * Elementos `<nombre …>…</nombre>` o `<nombre …/>` de `xml`, en orden, en tiempo
+ * lineal: cada búsqueda parte donde terminó la anterior. Sin anidar el mismo
+ * nombre (en XLSX `si`, `row`, `c`, `t`, `v` e `is` no se anidan). Una apertura
+ * sin `>`, demasiado larga o sin su cierre lanza `xlsx_invalido`.
+ */
+function* elementos(xml: string, nombre: string): Generator<Elemento> {
+  const abre = `<${nombre}`;
+  const cierra = `</${nombre}>`;
+  let i = 0;
+  for (;;) {
+    const p = xml.indexOf(abre, i);
+    if (p < 0) return;
+    const sig = xml.charCodeAt(p + abre.length);
+    // Solo el nombre exacto: `<c` no debe tomar `<cols>` ni `<t` a `<tableParts>`.
+    if (sig !== 62 /* > */ && sig !== 47 /* / */ && sig !== 32 && sig !== 9 && sig !== 10 && sig !== 13) {
+      i = p + abre.length;
+      continue;
+    }
+    const fin = xml.indexOf(">", p + abre.length);
+    if (fin < 0 || fin - p > MAX_ETIQUETA) throw new ArchivoXlsxError("xlsx_invalido");
+    const attrs = xml.slice(p + abre.length, fin);
+    if (attrs.endsWith("/")) {
+      yield { attrs: attrs.slice(0, -1), contenido: "" };
+      i = fin + 1;
+      continue;
+    }
+    const c = xml.indexOf(cierra, fin + 1);
+    if (c < 0) throw new ArchivoXlsxError("xlsx_invalido");
+    yield { attrs, contenido: xml.slice(fin + 1, c) };
+    i = c + cierra.length;
+  }
+}
+
+/** Primer elemento `nombre` (o undefined). */
+function primero(xml: string, nombre: string): Elemento | undefined {
+  for (const e of elementos(xml, nombre)) return e;
+  return undefined;
+}
+
+/** Valor de un atributo `nombre="…"` de una etiqueta de apertura (lineal). */
 function atributo(etiqueta: string, nombre: string): string | undefined {
-  const m = new RegExp(`\\s${nombre}="([^"]*)"`).exec(etiqueta);
-  return m ? decodificarEntidades(m[1] as string) : undefined;
+  const buscado = `${nombre}="`;
+  let i = 0;
+  for (;;) {
+    const p = etiqueta.indexOf(buscado, i);
+    if (p < 0) return undefined;
+    const antes = etiqueta.charCodeAt(p - 1);
+    if (p > 0 && (antes === 32 || antes === 9 || antes === 10 || antes === 13)) {
+      const fin = etiqueta.indexOf('"', p + buscado.length);
+      return fin < 0 ? undefined : decodificarEntidades(etiqueta.slice(p + buscado.length, fin));
+    }
+    i = p + buscado.length;
+  }
 }
 
 /** Texto de un `<si>` o `<is>`: concatena los `<t>` (también los de rich text). */
 function textoDe(fragmento: string): string {
   let out = "";
-  for (const m of fragmento.matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)) out += decodificarEntidades(m[1] as string);
+  for (const t of elementos(fragmento, "t")) out += decodificarEntidades(t.contenido);
   return out;
 }
 
 function leerCompartidos(xml: string | null, lim: LimitesXlsx): string[] {
   if (!xml) return [];
   const out: string[] = [];
-  for (const m of xml.matchAll(/<si>([\s\S]*?)<\/si>|<si\/>/g)) {
-    out.push(textoDe(m[1] ?? "").slice(0, lim.maxLargoCelda * 4));
+  for (const si of elementos(xml, "si")) {
+    out.push(textoDe(si.contenido).slice(0, lim.maxLargoCelda * 4));
     if (out.length > 200_000) throw new ArchivoXlsxError("xlsx_muy_grande");
   }
   return out;
@@ -204,20 +269,20 @@ function columnaDe(ref: string | undefined, porDefecto: number): number {
 
 function leerHoja(xml: string, compartidos: readonly string[], lim: LimitesXlsx): Celda[][] {
   const filas: Celda[][] = [];
-  const datos = /<sheetData[^>]*>([\s\S]*?)<\/sheetData>/.exec(xml)?.[1] ?? "";
-  for (const mf of datos.matchAll(/<row(?:\s[^>]*)?>([\s\S]*?)<\/row>|<row(?:\s[^>]*)?\/>/g)) {
+  const datos = primero(xml, "sheetData")?.contenido ?? "";
+  for (const fila_ of elementos(datos, "row")) {
     const fila: Celda[] = [];
-    const contenido = mf[1] ?? "";
-    for (const mc of contenido.matchAll(/<c(\s[^>]*?)?(?:\/>|>([\s\S]*?)<\/c>)/g)) {
-      const attrs = mc[1] ?? "";
-      const interior = mc[2] ?? "";
+    const contenido = fila_.contenido;
+    for (const celda of elementos(contenido, "c")) {
+      const attrs = celda.attrs;
+      const interior = celda.contenido;
       const col = columnaDe(atributo(attrs, "r"), fila.length);
       if (col >= lim.maxColumnas) throw new ArchivoXlsxError("xlsx_muy_grande");
       const tipo = atributo(attrs, "t") ?? "n";
-      const v = /<v>([^<]*)<\/v>/.exec(interior)?.[1];
+      const v = primero(interior, "v")?.contenido;
       let valor: Celda = "";
       if (tipo === "s") valor = v !== undefined ? (compartidos[Number(v)] ?? "") : "";
-      else if (tipo === "inlineStr") valor = textoDe(/<is>([\s\S]*?)<\/is>/.exec(interior)?.[1] ?? "");
+      else if (tipo === "inlineStr") valor = textoDe(primero(interior, "is")?.contenido ?? "");
       else if (tipo === "str" || tipo === "e") valor = v !== undefined ? decodificarEntidades(v) : "";
       else if (tipo === "b") valor = v === "1" ? "VERDADERO" : "FALSO";
       else if (v !== undefined && v.trim() !== "") {
@@ -243,17 +308,17 @@ export function leerXlsx(bytes: Uint8Array, limites: Partial<LimitesXlsx> = {}):
   if (!libro) throw new ArchivoXlsxError("xlsx_invalido");
   const rels = zip.texto("xl/_rels/workbook.xml.rels") ?? "";
   const destino = new Map<string, string>();
-  for (const m of rels.matchAll(/<Relationship\s[^>]*>/g)) {
-    const id = atributo(m[0], "Id");
-    const target = atributo(m[0], "Target");
+  for (const rel of elementos(rels, "Relationship")) {
+    const id = atributo(rel.attrs, "Id");
+    const target = atributo(rel.attrs, "Target");
     if (id && target) destino.set(id, target.replace(/^\/?xl\//, "").replace(/^\//, ""));
   }
   const compartidos = leerCompartidos(zip.texto("xl/sharedStrings.xml"), lim);
   const hojas: HojaXlsx[] = [];
-  for (const m of libro.matchAll(/<sheet\s[^>]*>/g)) {
+  for (const hoja of elementos(libro, "sheet")) {
     if (hojas.length >= lim.maxHojas) break;
-    const nombre = (atributo(m[0], "name") ?? "Hoja").slice(0, 60);
-    const rid = atributo(m[0], "r:id");
+    const nombre = (atributo(hoja.attrs, "name") ?? "Hoja").slice(0, 60);
+    const rid = atributo(hoja.attrs, "r:id");
     const target = rid ? destino.get(rid) : undefined;
     // Solo rutas dentro de xl/worksheets (nada de "../").
     if (!target || target.includes("..") || !/^worksheets\/[\w.-]+\.xml$/.test(target)) continue;

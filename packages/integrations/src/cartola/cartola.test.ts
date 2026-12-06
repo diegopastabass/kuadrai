@@ -339,6 +339,36 @@ describe("leerCartola · XLSX", () => {
     expect(codigoArchivo(() => leerXlsx(travesia))).toBe("xlsx_invalido");
   });
 
+  // T-62 (security-auditor): con regex de búsqueda libre, etiquetas sin cerrar costaban
+  // O(n²) y un .xlsx de ~1 KB (800 KB descomprimido) colgaba el servidor 100 s.
+  it.each([
+    ["<si> sin cerrar", { "xl/sharedStrings.xml": `<sst>${"<si><t>x".repeat(100_000)}</sst>` }, null],
+    ["<t> sin cerrar dentro de <si>", { "xl/sharedStrings.xml": `<sst><si>${"<t>x".repeat(150_000)}</si></sst>` }, null],
+    ["<row> sin cerrar", {}, `<worksheet><sheetData>${"<row r=\"1\">".repeat(80_000)}</sheetData></worksheet>`],
+    ["<c> sin cerrar", {}, `<worksheet><sheetData><row>${"<c r=\"A1\"><v>1".repeat(60_000)}</row></sheetData></worksheet>`],
+    ["<c sin >", {}, `<worksheet><sheetData><row>${"<c r=\"A1\" ".repeat(80_000)}</row></sheetData></worksheet>`],
+    ["<sheetData> sin cerrar", {}, `<worksheet>${"<sheetData>".repeat(70_000)}</worksheet>`],
+    ["etiqueta de apertura gigante (atributos sin cerrar)", {}, `<worksheet><sheetData><row><c${" r=\"".repeat(400)}/></row></sheetData></worksheet>`],
+  ] as const)("XML malformado (%s): se rechaza en tiempo lineal", (_caso, extra, hoja) => {
+    const bytes = xlsxMovimientos(hoja ?? `<worksheet><sheetData/></worksheet>`, extra as Record<string, string>);
+    const t0 = performance.now();
+    let codigo: string | undefined;
+    try {
+      leerXlsx(bytes);
+    } catch (e) {
+      codigo = e instanceof ArchivoXlsxError ? e.codigo : "otro";
+    }
+    expect(performance.now() - t0).toBeLessThan(500);
+    expect(codigo).toBe("xlsx_invalido");
+  });
+
+  it("<sheet sin > en el libro: se rechaza en tiempo lineal", () => {
+    const bytes = zip({ "xl/workbook.xml": `<workbook><sheets>${"<sheet name=\"a\" ".repeat(80_000)}</sheets></workbook>`, "xl/_rels/workbook.xml.rels": RELS });
+    const t0 = performance.now();
+    expect(() => leerXlsx(bytes)).toThrow(ArchivoXlsxError);
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
+
   it("decodifica solo entidades estándar y numéricas válidas", () => {
     expect(decodificarEntidades("&lt;a&gt; &amp; &#65;&#x42; &foo; &#xD800;")).toBe("<a> & AB &foo; ");
   });
