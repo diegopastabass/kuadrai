@@ -52,8 +52,18 @@ export const CLASE_VENCIMIENTO: Record<ClaseVencimiento, { etiqueta: string; col
   pagada: { etiqueta: "Pagada", color: "green" },
 };
 
+/** Etiqueta del origen: la demo se nombra siempre como tal. */
+export const ETIQUETA_ORIGEN: Record<TaxDocument["origen"], string> = {
+  mock: "Datos de demostración",
+  rcv_archivo: "Tu archivo del SII",
+  ocr: "Documento escaneado",
+  manual: "Ingreso manual",
+};
+
 export interface FilaDocumento extends Record<string, unknown> {
   id: string;
+  origen: string;
+  esDemo: boolean;
   fecha: string;
   tipo: string;
   folio: string;
@@ -85,6 +95,8 @@ export function aFilaDocumento(doc: TaxDocument, avisos: string[] = []): FilaDoc
   const estado = ESTADO_PAGO[doc.estadoPago];
   const fila: FilaDocumento = {
     id: doc.id,
+    origen: ETIQUETA_ORIGEN[doc.origen],
+    esDemo: doc.origen === "mock",
     fecha: formatearFecha(doc.fechaEmision),
     tipo: ETIQUETA_TIPO[claveTipo(doc.tipo)],
     folio: doc.folio,

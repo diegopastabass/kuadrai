@@ -25,6 +25,7 @@ export type TipoFiltro = (typeof TIPOS_FILTRO)[number];
 
 export const DIRECCIONES = ["emitido", "recibido"] as const;
 export const ESTADOS_PAGO = ["pendiente", "pagado_parcial", "pagado", "anulado"] as const;
+export const ORIGENES = ["mock", "rcv_archivo", "ocr", "manual"] as const;
 
 const FechaFiltro = z
   .string()
@@ -41,6 +42,7 @@ export const FiltrosDocumentosSchema = z.object({
   desde: FechaFiltro.optional(),
   hasta: FechaFiltro.optional(),
   estadoPago: z.enum(ESTADOS_PAGO).optional(),
+  origen: z.enum(ORIGENES).optional(),
 });
 export type FiltrosDocumentos = z.infer<typeof FiltrosDocumentosSchema>;
 
@@ -67,7 +69,7 @@ export function parsearFiltros(sp: SearchParams): FiltrosDocumentos {
 /** Serializa los filtros a query string (orden estable, sin vacíos). */
 export function aQueryString(f: FiltrosDocumentos): string {
   const p = new URLSearchParams();
-  for (const clave of ["tipo", "direccion", "desde", "hasta", "estadoPago"] as const) {
+  for (const clave of ["tipo", "direccion", "desde", "hasta", "estadoPago", "origen"] as const) {
     const v = f[clave];
     if (v) p.set(clave, v);
   }
@@ -84,7 +86,7 @@ export function hayFiltros(f: FiltrosDocumentos): boolean {
   return Object.values(f).some((v) => v !== undefined);
 }
 
-type DocFiltrable = Pick<TaxDocument, "tipo" | "direccion" | "fechaEmision" | "estadoPago" | "folio">;
+type DocFiltrable = Pick<TaxDocument, "tipo" | "direccion" | "fechaEmision" | "estadoPago" | "folio"> & Partial<Pick<TaxDocument, "origen">>;
 
 /** Aplica los filtros y ordena por fecha de emisión descendente (desempate por folio). */
 export function filtrarDocumentos<T extends DocFiltrable>(docs: readonly T[], f: FiltrosDocumentos): T[] {
@@ -94,6 +96,7 @@ export function filtrarDocumentos<T extends DocFiltrable>(docs: readonly T[], f:
         (!f.tipo || claveTipo(d.tipo) === f.tipo) &&
         (!f.direccion || d.direccion === f.direccion) &&
         (!f.estadoPago || d.estadoPago === f.estadoPago) &&
+        (!f.origen || d.origen === f.origen) &&
         (!f.desde || d.fechaEmision >= f.desde) &&
         (!f.hasta || d.fechaEmision <= f.hasta),
     )

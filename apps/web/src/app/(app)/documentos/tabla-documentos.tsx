@@ -32,6 +32,11 @@ const columnas: TableColumn<FilaDocumento>[] = [
   },
   { key: "direccion", header: "Dirección" },
   {
+    key: "origen",
+    header: "Origen",
+    renderCell: (f) => <Token label={f.origen} color={f.esDemo ? "purple" : "blue"} size="sm" />,
+  },
+  {
     key: "total",
     header: "Total",
     align: "end",

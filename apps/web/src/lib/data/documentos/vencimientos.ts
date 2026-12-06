@@ -74,6 +74,25 @@ export function textoPlazo(o: Pick<Obligation, "vencimiento" | "estado">, hoy: s
   return `Venció hace ${-dias} días (${formatearFecha(o.vencimiento)})`;
 }
 
+export type GrupoOrigen = "demo" | "archivo" | "otros";
+
+/** Grupo de origen de un documento: la demo y tus archivos del SII se muestran por separado. */
+export function grupoOrigen(origen: TaxDocument["origen"]): GrupoOrigen {
+  if (origen === "mock") return "demo";
+  if (origen === "rcv_archivo") return "archivo";
+  return "otros";
+}
+
+export type ResumenPorOrigen = Record<GrupoOrigen, ResumenPendientes>;
+
+export function resumenPorOrigen(docs: readonly Pick<TaxDocument, "tipo" | "direccion" | "estadoPago" | "total" | "origen">[]): ResumenPorOrigen {
+  return {
+    demo: resumenPendientes(docs.filter((d) => grupoOrigen(d.origen) === "demo")),
+    archivo: resumenPendientes(docs.filter((d) => grupoOrigen(d.origen) === "archivo")),
+    otros: resumenPendientes(docs.filter((d) => grupoOrigen(d.origen) === "otros")),
+  };
+}
+
 export interface ResumenPendientes {
   porCobrar: number;
   documentosPorCobrar: number;

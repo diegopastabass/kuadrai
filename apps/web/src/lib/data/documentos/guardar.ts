@@ -10,6 +10,8 @@ import { COLLECTIONS } from "@kuadrai/shared";
 import { leerCabeza, registrarEnTransaccion } from "@/lib/audit/registrar";
 import { firestoreAdmin } from "@/lib/firebase/admin";
 import { evaluarLimite, LIMITES_DOCUMENTOS, type AccionLimitada, type ResultadoLimite } from "./limite";
+import type { OrigenSii } from "./consentimiento";
+import { exigirConsentimientoEnTx } from "./consentimiento-servidor";
 import { planificarGuardado, type ConteoGuardado, type DocumentoAGuardar, type ObligacionAGuardar } from "./plan-guardado";
 
 export type { ConteoGuardado, DocumentoAGuardar, ObligacionAGuardar } from "./plan-guardado";
@@ -18,7 +20,13 @@ export async function guardarEnTransaccion(
   uid: string,
   documentos: readonly DocumentoAGuardar[],
   obligaciones: readonly ObligacionAGuardar[],
-  auditoria: { accion: string; recursoId: string; motivo: (c: ConteoGuardado) => string },
+  auditoria: {
+    accion: string;
+    recursoId: string;
+    motivo: (c: ConteoGuardado) => string;
+    /** Origen cuyo consentimiento `sii_archivo` vigente se exige DENTRO de la transacción. */
+    consentimiento: OrigenSii;
+  },
 ): Promise<ConteoGuardado> {
   const db = firestoreAdmin();
   const refsDoc = documentos.map((d) => db.collection(COLLECTIONS.taxDocuments).doc(d.id));
@@ -28,6 +36,8 @@ export async function guardarEnTransaccion(
     // Lecturas primero (regla de las transacciones de Firestore).
     const todos = [...refsDoc, ...refsObl];
     const snaps = todos.length > 0 ? await tx.getAll(...todos) : [];
+    // Sin consentimiento vigente del dueño, la transacción aborta sin escribir nada.
+    await exigirConsentimientoEnTx(tx, uid, auditoria.consentimiento);
     const cabeza = await leerCabeza(tx, uid);
     const plan = planificarGuardado(uid, documentos, obligaciones, snaps.slice(0, refsDoc.length), snaps.slice(refsDoc.length), Date.now());
 

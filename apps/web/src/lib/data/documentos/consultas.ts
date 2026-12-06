@@ -10,7 +10,9 @@ import { COLLECTIONS, ObligationSchema, TaxDocumentSchema, type Obligation, type
 import { requerirSesion } from "@/lib/auth/session";
 import { firestoreAdmin } from "@/lib/firebase/admin";
 import { filtrarDocumentos, type FiltrosDocumentos } from "./filtros";
-import { hoySantiago, resumenPendientes, type ResumenPendientes } from "./vencimientos";
+import { hoySantiago, resumenPorOrigen, type ResumenPorOrigen } from "./vencimientos";
+import { ORIGENES_SII, type OrigenSii } from "./consentimiento";
+import { consentimientoVigente, hayImportados } from "./consentimiento-servidor";
 
 /** Tope de lectura por usuario (MVP). Si se alcanza, la UI lo avisa. */
 export const LIMITE_LECTURA = 1000;
@@ -25,8 +27,12 @@ export interface ListadoDocumentos {
   /** Total del usuario antes de filtrar (para distinguir "sin documentos" de "sin resultados"). */
   totalSinFiltrar: number;
   truncado: boolean;
-  /** Impagos por cobrar y por pagar, sobre TODOS los documentos del usuario (no solo los filtrados). */
-  resumen: ResumenPendientes;
+  /**
+   * Impagos por cobrar y por pagar sobre TODOS los documentos del usuario (no
+   * solo los filtrados), separados por origen: la demo nunca se suma con tus
+   * archivos del SII.
+   */
+  resumen: ResumenPorOrigen;
 }
 
 export async function listarDocumentos(uid: string, filtros: FiltrosDocumentos): Promise<ListadoDocumentos> {
@@ -38,7 +44,7 @@ export async function listarDocumentos(uid: string, filtros: FiltrosDocumentos):
     // Defensa en profundidad: nunca mostrar un documento de otro dueño.
     if (r.success && r.data.ownerUid === uid) validos.push(r.data);
   }
-  return { documentos: filtrarDocumentos(validos, filtros), totalSinFiltrar: validos.length, resumen: resumenPendientes(validos), truncado: snap.size >= LIMITE_LECTURA };
+  return { documentos: filtrarDocumentos(validos, filtros), totalSinFiltrar: validos.length, resumen: resumenPorOrigen(validos), truncado: snap.size >= LIMITE_LECTURA };
 }
 
 export async function listarObligaciones(uid: string): Promise<Obligation[]> {
@@ -55,4 +61,22 @@ export async function listarObligaciones(uid: string): Promise<Obligation[]> {
 /** Fecha de hoy en Chile ("YYYY-MM-DD"), fuera del render (las reglas de React piden componentes puros). */
 export async function fechaDeHoy(): Promise<string> {
   return hoySantiago(Date.now());
+}
+
+export interface ConsentimientoSiiVista {
+  vigenteHasta: string;
+}
+
+/** Por origen: ¿quedan datos importados? (para ofrecer borrarlos aunque no haya consentimiento vigente). */
+export async function listarImportadosSii(uid: string): Promise<Record<OrigenSii, boolean>> {
+  await autorizar(uid);
+  const pares = await Promise.all(ORIGENES_SII.map(async (o) => [o, await hayImportados(uid, o)] as const));
+  return Object.fromEntries(pares) as Record<OrigenSii, boolean>;
+}
+
+/** Consentimiento SII vigente por origen (para decidir qué muestra la página). */
+export async function listarConsentimientosSii(uid: string): Promise<Record<OrigenSii, ConsentimientoSiiVista | null>> {
+  await autorizar(uid);
+  const pares = await Promise.all(ORIGENES_SII.map(async (o) => [o, await consentimientoVigente(uid, o)] as const));
+  return Object.fromEntries(pares.map(([o, c]) => [o, c ? { vigenteHasta: c.vigenteHasta } : null])) as Record<OrigenSii, ConsentimientoSiiVista | null>;
 }

@@ -23,6 +23,8 @@ import { registrarAuditoria } from "@/lib/audit/registrar";
 import { requerirSesion } from "@/lib/auth/session";
 import { firestoreAdmin } from "@/lib/firebase/admin";
 import { obtenerSealer, pepperBlindIndex } from "@/lib/crypto/sealer";
+import { DecisionConsentimientoSchema, ORIGENES_SII, type OrigenSii } from "./consentimiento";
+import { consentimientoVigente, registrarDecisionConsentimiento, revocarYBorrar, SinConsentimientoError } from "./consentimiento-servidor";
 import { consumirLimite, guardarEnTransaccion, type DocumentoAGuardar } from "./guardar";
 import { idDocumentoSii, idObligacionSii } from "./ids";
 import { mensajeEspera, type AccionLimitada } from "./limite";
@@ -30,6 +32,24 @@ import { MAX_BYTES_RCV, MAX_FILAS_RCV, MESES_SINCRONIZACION, type EstadoAccionDo
 import { hoySantiago } from "./vencimientos";
 
 const RUTA = "/documentos";
+
+const MENSAJE_SIN_CONSENTIMIENTO: Record<OrigenSii, string> = {
+  mock: "Para traer los datos de demostración, primero acepta el consentimiento de esta sección.",
+  rcv_archivo: "Para importar tu archivo del RCV, primero acepta el consentimiento de esta sección.",
+};
+
+/** Rechazo por falta de consentimiento: se audita (sin datos) y no se importa nada. */
+async function rechazarSinConsentimiento(uid: string, origen: OrigenSii, accion: string, recursoId: string): Promise<EstadoAccionDocumentos> {
+  await registrarAuditoria({
+    ownerUid: uid,
+    actor: { tipo: "usuario", id: uid },
+    accion,
+    recurso: { coleccion: COLLECTIONS.taxDocuments, id: recursoId },
+    resultado: "rechazado",
+    motivo: "codigo=sin_consentimiento",
+  }).catch(() => undefined);
+  return { ok: false, mensaje: MENSAJE_SIN_CONSENTIMIENTO[origen] };
+}
 
 /** Rate limit por uid (B2). Devuelve la respuesta de "espera" si se excede, o null si puede seguir. Falla cerrado. */
 async function verificarLimite(uid: string, accion: AccionLimitada): Promise<EstadoAccionDocumentos | null> {
@@ -64,6 +84,8 @@ const MENSAJE_SII: Record<SiiNoDisponibleError["codigo"], string> = {
 /** "Sincronizar con SII (demo)": trae del MockSiiAdapter los últimos meses y los guarda de forma idempotente. */
 export async function sincronizarSii(): Promise<EstadoAccionDocumentos> {
   const { uid, roles } = await requerirSesion(RUTA);
+  // Prechequeo (UX): la verificación que manda va dentro de la transacción de guardado.
+  if (!(await consentimientoVigente(uid, "mock"))) return rechazarSinConsentimiento(uid, "mock", "sii.sincronizar", "sii-mock");
   const espera = await verificarLimite(uid, "siiSync");
   if (espera) return espera;
   const hoy = hoySantiago(Date.now());
@@ -117,6 +139,7 @@ export async function sincronizarSii(): Promise<EstadoAccionDocumentos> {
         recursoId: `sii-${sii.nombre}`,
         motivo: (c) =>
           `origen=${sii.nombre} desde=${desde} hasta=${hasta} documentos=${documentos.length} nuevos=${c.documentosNuevos} obligaciones=${obligaciones.length} nuevas=${c.obligacionesNuevas}`,
+        consentimiento: "mock",
       },
     );
     refresh();
@@ -125,6 +148,7 @@ export async function sincronizarSii(): Promise<EstadoAccionDocumentos> {
       mensaje: `Listo: ${documentos.length} documentos (${conteo.documentosNuevos} nuevos) y ${obligaciones.length} obligaciones (${conteo.obligacionesNuevas} nuevas) de datos de demostración.`,
     };
   } catch (e) {
+    if (e instanceof SinConsentimientoError) return rechazarSinConsentimiento(uid, "mock", "sii.sincronizar", `sii-${sii.nombre}`);
     console.error("sincronizarSii: fallo al guardar", e instanceof Error ? e.name : "desconocido");
     await registrarAuditoria({
       ownerUid: uid,
@@ -193,8 +217,6 @@ async function auditarFallaRcv(uid: string, codigo: string): Promise<void> {
 /** Sube el CSV del RCV que la persona descargó ella misma desde sii.cl. */
 export async function subirRcv(_estadoPrevio: EstadoAccionDocumentos | null, formData: FormData): Promise<EstadoAccionDocumentos> {
   const { uid } = await requerirSesion(RUTA);
-  const espera = await verificarLimite(uid, "rcvUpload");
-  if (espera) return espera;
 
   const registro = RegistroSchema.safeParse(formData.get("registro"));
   if (!registro.success) {
@@ -208,6 +230,11 @@ export async function subirRcv(_estadoPrevio: EstadoAccionDocumentos | null, for
     await auditarFallaRcv(uid, conocido);
     return { ok: false, mensaje: MENSAJE_ARCHIVO_INVALIDO[conocido] };
   }
+
+  if (!(await consentimientoVigente(uid, "rcv_archivo"))) return rechazarSinConsentimiento(uid, "rcv_archivo", "sii.rcv_importar", "sii-rcv_archivo");
+  // El límite se consume recién con una entrada válida, justo antes de procesar (los intentos inválidos no lo gastan).
+  const espera = await verificarLimite(uid, "rcvUpload");
+  if (espera) return espera;
 
   const direccion = registro.data === "ventas" ? "emitido" : "recibido";
   let resultado;
@@ -250,6 +277,7 @@ export async function subirRcv(_estadoPrevio: EstadoAccionDocumentos | null, for
       recursoId: "sii-rcv_archivo",
       motivo: (c) =>
         `registro=${registro.data} filas=${resultado.totalFilas} validas=${resultado.filas.length} rechazadas=${resultado.errores.length} nuevos=${c.documentosNuevos} actualizados=${c.documentosActualizados}`,
+      consentimiento: "rcv_archivo",
     });
     refresh();
     return {
@@ -258,8 +286,54 @@ export async function subirRcv(_estadoPrevio: EstadoAccionDocumentos | null, for
       ...(detalles.length > 0 ? { detalles } : {}),
     };
   } catch (e) {
+    if (e instanceof SinConsentimientoError) return rechazarSinConsentimiento(uid, "rcv_archivo", "sii.rcv_importar", "sii-rcv_archivo");
     console.error("subirRcv: fallo al guardar", e instanceof Error ? e.name : "desconocido");
     await auditarFallaRcv(uid, "guardar");
     return { ok: false, mensaje: "No pudimos guardar los documentos. Inténtalo de nuevo." };
+  }
+}
+
+/** Registra la decisión sobre el consentimiento SII (aceptar con plazo elegido, o no aceptar). */
+export async function decidirConsentimientoSii(_estadoPrevio: EstadoAccionDocumentos | null, formData: FormData): Promise<EstadoAccionDocumentos> {
+  const { uid } = await requerirSesion(RUTA);
+  const d = DecisionConsentimientoSchema.safeParse({
+    decision: formData.get("decision"),
+    origen: formData.get("origen"),
+    meses: formData.get("meses") ?? undefined,
+  });
+  if (!d.success) return { ok: false, mensaje: "Para aceptar, elige por cuánto tiempo autorizas el acceso (máximo 36 meses)." };
+  try {
+    const { consentimiento, nuevo } = await registrarDecisionConsentimiento(uid, d.data);
+    refresh();
+    if (d.data.decision === "rechazar") {
+      return nuevo
+        ? { ok: true, mensaje: "Listo, no aceptaste. No traeremos ningún dato del SII." }
+        : { ok: false, mensaje: "Ya tienes un acceso autorizado. Para dejar de autorizarlo, revócalo." };
+    }
+    const [y, m, dia] = consentimiento.vigenteHasta.split("-");
+    return { ok: true, mensaje: `${nuevo ? "Gracias. Autorizaste" : "Ya tenías autorizado"} el acceso hasta el ${dia}-${m}-${y}. Puedes revocarlo cuando quieras.` };
+  } catch (e) {
+    console.error("decidirConsentimientoSii: fallo", e instanceof Error ? e.name : "desconocido");
+    return { ok: false, mensaje: "No pudimos registrar tu decisión. Inténtalo de nuevo." };
+  }
+}
+
+const OrigenSchema = z.enum(ORIGENES_SII);
+
+/** Revoca el consentimiento del origen y borra lo que se importó con él (la UI pide confirmación antes). */
+export async function revocarConsentimientoSii(_estadoPrevio: EstadoAccionDocumentos | null, formData: FormData): Promise<EstadoAccionDocumentos> {
+  const { uid } = await requerirSesion(RUTA);
+  const origen = OrigenSchema.safeParse(formData.get("origen"));
+  if (!origen.success || formData.get("confirmar") !== "si") return { ok: false, mensaje: "Confirma que quieres revocar y borrar lo importado." };
+  try {
+    const r = await revocarYBorrar(uid, origen.data);
+    refresh();
+    return {
+      ok: true,
+      mensaje: `Revocaste el acceso. Borramos ${r.documentosBorrados} documentos${origen.data === "mock" ? ` y ${r.obligacionesBorradas} obligaciones` : ""} importados.`,
+    };
+  } catch (e) {
+    console.error("revocarConsentimientoSii: fallo", e instanceof Error ? e.name : "desconocido");
+    return { ok: false, mensaje: "No pudimos completar la revocación. Inténtalo de nuevo: lo ya borrado no vuelve." };
   }
 }
