@@ -150,7 +150,10 @@ describe("registrarCuentaCobro: cifrado, auditoría y reglas de negocio", () => 
       estado: "activa",
       titularRutIndex: blindIndexRut(RUT_CAMI, pepper),
       cuentaIndex: indice,
+      activadaEn: T0,
     });
+    // Reserva del número de cuenta para este uid (T-44c).
+    expect(h.fs.leer("payoutAccountIndex", indice)).toEqual({ id: indice, ownerUid: CAMI, creadoEn: T0, actualizadoEn: T0, payoutAccountId: cuenta.id });
     const json = JSON.stringify(h.fs.docs("payoutAccounts"));
     expect(json).not.toContain(NUMERO);
     expect(json).not.toContain(NUMERO.replace(/^0+/, ""));
@@ -164,7 +167,8 @@ describe("registrarCuentaCobro: cifrado, auditoría y reglas de negocio", () => 
 
     // Doc + límite + auditoría en la misma transacción.
     const lote = h.fs.commits.at(-1)!;
-    expect(new Set(lote.map((w) => w.col))).toEqual(new Set(["payoutAccounts", "rateLimits", "audit", "auditHeads"]));
+    expect(new Set(lote.map((w) => w.col))).toEqual(new Set(["payoutAccounts", "payoutAccountIndex", "rateLimits", "audit", "auditHeads"]));
+    expect(lote.find((w) => w.col === "payoutAccountIndex")!.op).toBe("create");
     const [ev] = eventos();
     expect(ev).toMatchObject({ accion: "cuenta_cobro.registrar", resultado: "ok", recurso: { coleccion: "payoutAccounts", id: cuenta.id } });
     expect(ev!.motivo).toBe("operacion=crear;tipo=2;titular=sin_verificar;reemplazadas=0");
@@ -185,7 +189,7 @@ describe("registrarCuentaCobro: cifrado, auditoría y reglas de negocio", () => 
     expect(cadenaOk()).toBe(true);
   });
 
-  it("cuenta compartida (activa en otro uid): rechazo neutro, auditoría 'cuenta_compartida' y nada del otro usuario", async () => {
+  it("cuenta reservada por otro uid: rechazo neutro, auditoría 'cuenta_reservada' y nada del otro usuario", async () => {
     h.sesion = sesionReciente(OTRO);
     expect((await registrar(entrada({ titularRut: RUT_OTRO, titularNombre: "Pedro Soto" }))).estado).toBe("ok");
     const delOtro = h.fs.docs("payoutAccounts");
@@ -200,17 +204,67 @@ describe("registrarCuentaCobro: cifrado, auditoría y reglas de negocio", () => 
     expect(h.fs.docs("payoutAccounts")).toEqual(delOtro);
     expect(eventos(OTRO)).toEqual(auditOtro);
     const [ev] = eventos(CAMI);
-    expect(ev).toMatchObject({ accion: "cuenta_cobro.registrar", resultado: "rechazado", motivo: "causa=cuenta_compartida" });
+    expect(ev).toMatchObject({ accion: "cuenta_cobro.registrar", resultado: "rechazado", motivo: "causa=cuenta_reservada" });
     expect(JSON.stringify(ev)).not.toContain(OTRO);
     expect(h.refresh).toHaveBeenCalledTimes(1); // solo el registro del otro
     expect(cadenaOk(CAMI)).toBe(true);
 
-    // Si el otro la revoca, deja de ser señal.
+    // Aunque el otro la revoque, la reserva queda como señal histórica: sigue rechazada.
     const idOtro = Object.keys(delOtro)[0]!;
     h.sesion = sesionReciente(OTRO);
     expect((await revocarCuentaCobro({ cuentaId: idOtro })).estado).toBe("ok");
     h.sesion = sesionReciente(CAMI);
-    expect((await registrar(entrada())).estado).toBe("ok");
+    expect(await registrar(entrada())).toEqual({ estado: "error", mensaje: MENSAJES_CUENTA_COBRO.rechazoNeutro });
+    expect(eventos(CAMI).at(-1)!.motivo).toBe("causa=cuenta_reservada");
+    expect(h.fs.leer("payoutAccountIndex", indiceCuenta("0001", NUMERO, pepperBlindIndex()))).toMatchObject({ ownerUid: OTRO });
+  });
+
+  it("cuenta activa en otro uid sin reserva (anterior a T-44c): rechazo neutro con 'cuenta_compartida'", async () => {
+    const indice = indiceCuenta("0001", NUMERO, pepperBlindIndex());
+    h.fs.sembrar("payoutAccounts", "pa-legado", { id: "pa-legado", ownerUid: OTRO, cuentaIndex: indice, estado: "activa" });
+    expect(await registrar(entrada())).toEqual({ estado: "error", mensaje: MENSAJES_CUENTA_COBRO.rechazoNeutro });
+    expect(eventos(CAMI).at(-1)!.motivo).toBe("causa=cuenta_compartida");
+    expect(h.fs.leer("payoutAccountIndex", indice)).toBeUndefined();
+  });
+
+  it("activadaEn: se fija al crear, se conserva al re-registrar y se reinicia al reactivar o cambiar el titular", async () => {
+    await registrar(entrada());
+    const [c] = cuentas();
+    expect(c!.activadaEn).toBe(T0);
+
+    vi.setSystemTime(T0 + 60_000);
+    h.sesion = sesionReciente();
+    await registrar(entrada({ titularNombre: "Camila A. Rojas" }));
+    expect(h.fs.leer("payoutAccounts", c!.id)).toMatchObject({ activadaEn: T0, creadoEn: T0 });
+
+    vi.setSystemTime(T0 + 120_000);
+    h.sesion = sesionReciente();
+    await registrar(entrada({ titularRut: RUT_OTRO, titularNombre: "Pedro Soto" }));
+    expect(h.fs.leer("payoutAccounts", c!.id)).toMatchObject({ activadaEn: T0 + 120_000, creadoEn: T0 });
+
+    await revocarCuentaCobro({ cuentaId: c!.id });
+    vi.setSystemTime(T0 + 3_600_000 * 25);
+    h.sesion = sesionReciente();
+    await registrar(entrada({ titularRut: RUT_OTRO, titularNombre: "Pedro Soto" }));
+    expect(h.fs.leer("payoutAccounts", c!.id)).toMatchObject({ estado: "activa", activadaEn: T0 + 3_600_000 * 25, creadoEn: T0 });
+  });
+
+  it("si otra transacción toma la reserva entre medio, el registro falla entero (create)", async () => {
+    const indice = indiceCuenta("0001", NUMERO, pepperBlindIndex());
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // Simula la carrera: la reserva aparece entre la lectura y el commit.
+    const original = h.fs.db.runTransaction.bind(h.fs.db);
+    vi.spyOn(h.fs.db, "runTransaction").mockImplementationOnce(async (fn) =>
+      original(async (tx) => {
+        const r = await fn(tx);
+        h.fs.sembrar("payoutAccountIndex", indice, { id: indice, ownerUid: OTRO });
+        return r;
+      }),
+    );
+    expect(await registrar(entrada())).toEqual({ estado: "error", mensaje: MENSAJES_CUENTA_COBRO.errorGuardar });
+    expect(cuentas()).toHaveLength(0);
+    expect(h.fs.leer("payoutAccountIndex", indice)).toMatchObject({ ownerUid: OTRO });
+    expect(JSON.stringify(log.mock.calls)).not.toContain(NUMERO);
   });
 
   it("reemplazar la cuenta revoca la anterior y audita ambas cosas", async () => {
@@ -244,13 +298,17 @@ describe("registrarCuentaCobro: cifrado, auditoría y reglas de negocio", () => 
     expect(eventos().at(-1)!.motivo).toBe("operacion=actualizar;tipo=2;titular=sin_verificar;reemplazadas=0");
   });
 
-  it("rate limit de 10 por hora en rateLimits/{uid}.cuentaCobro, con merge y contando los rechazos", async () => {
+  it("rate limit de 3 por día en rateLimits/{uid}.cuentaCobro, con merge y contando los rechazos", async () => {
     h.fs.sembrar("rateLimits", CAMI, { siiSync: { ventanaInicio: T0 - 5, n: 1 } });
     for (let i = 0; i < LIMITE_REGISTRAR_CUENTA.max; i++) expect((await registrar(entrada())).estado).toBe("ok");
     const r = await registrar(entrada());
     expect(r).toMatchObject({ estado: "error", mensaje: expect.stringMatching(/Espera un momento/) });
-    expect(h.fs.leer("rateLimits", CAMI)).toEqual({ siiSync: { ventanaInicio: T0 - 5, n: 1 }, cuentaCobro: { ventanaInicio: T0, n: 10 } });
+    expect(LIMITE_REGISTRAR_CUENTA).toEqual({ max: 3, ventanaMs: 86_400_000 });
+    expect(h.fs.leer("rateLimits", CAMI)).toEqual({ siiSync: { ventanaInicio: T0 - 5, n: 1 }, cuentaCobro: { ventanaInicio: T0, n: 3 } });
     vi.setSystemTime(T0 + 3_600_000);
+    h.sesion = sesionReciente();
+    expect((await registrar(entrada())).estado).toBe("error"); // una hora no basta
+    vi.setSystemTime(T0 + 86_400_000);
     h.sesion = sesionReciente();
     expect((await registrar(entrada())).estado).toBe("ok");
   });

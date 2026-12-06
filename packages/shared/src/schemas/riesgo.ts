@@ -15,6 +15,11 @@ export const TipoAlertaSchema = z.enum([
   "compra_sospechosa",
   /** Mensaje o documento que pide pagar con urgencia o a una cuenta nueva (RF-FRA-05). */
   "mensaje_sospechoso",
+  /**
+   * Un cobro se pagó dos veces: PayOut de la wallet + link PayIn (T-44c). Sin
+   * retención: solo PROPONE el reembolso; kuadrAI no lo ejecuta.
+   */
+  "posible_pago_doble",
 ]);
 
 export const EstadoAlertaSchema = z.enum([

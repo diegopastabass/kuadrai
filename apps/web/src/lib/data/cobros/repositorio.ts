@@ -3,6 +3,7 @@ import { COLLECTIONS, ChargeSchema, type AuditEvent, type Charge, type PaymentPr
 import { leerCabeza, registrarEnTransaccion } from "@/lib/audit/registrar";
 import { requerirSesion } from "@/lib/auth/session";
 import { firestoreAdmin } from "@/lib/firebase/admin";
+import { registrarAlertaPagoDoble } from "@/lib/data/alertas/pago-doble";
 import { ESTADOS_EN_CURSO, evaluarReserva, type CobroParaConciliar, type DecisionAplicable, type DepsConciliacion } from "./conciliacion";
 import { evaluarLimiteCobros, ID_COBRO } from "./politica";
 
@@ -162,5 +163,9 @@ export function depsConciliacionFirestore(proveedor: PaymentProvider, actor: Aud
       });
     },
     ahora: () => Date.now(),
+    // Posible pago doble (T-44c): alerta visible para quien cobra; el reembolso solo se propone.
+    async alertarPagoDoble(cobro) {
+      await registrarAlertaPagoDoble({ ownerUid: cobro.ownerUid, recursoId: cobro.id, monto: cobro.monto, origen: "payin" });
+    },
   };
 }

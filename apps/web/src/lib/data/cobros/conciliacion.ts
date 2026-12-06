@@ -17,6 +17,10 @@
  * - `pagado` se reconsulta y pasa a `reembolsado` si Payku lo reembolsó.
  *   `conciliado` nunca cambia: un reembolso posterior solo deja una alerta.
  * - Errores, rechazos y alertas se auditan solo cuando cambia el motivo.
+ * - Pago doble (T-44c, payments-risk): si el cobro quedó pagado por un PayOut
+ *   (`ultimoMotivo === "pagado_por_payout"`) y Payku confirma además el PayIn,
+ *   se audita `posible_pago_doble` y se pide una alerta VISIBLE que propone el
+ *   reembolso (`deps.alertarPagoDoble`). El reembolso nunca se ejecuta.
  */
 import {
   mapearEstadoProveedor,
@@ -53,6 +57,8 @@ export interface Decision {
   auditoria: { accion: string; resultado: AuditEvent["resultado"]; motivo: string } | null;
   /** Si viene, se guarda en el cobro junto con la auditoría. */
   ultimoMotivo?: string;
+  /** Posible pago doble (PayOut + PayIn): crear la alerta visible tras aplicar. */
+  alertaPagoDoble?: true;
 }
 
 /** Lo que `aplicar` escribe además de la decisión: marca de consulta exitosa. */
@@ -83,6 +89,11 @@ function auditarSoloSiCambia(cobro: CobroParaConciliar, accion: string, resultad
 
 const esReembolso = (e: EstadoCobroProveedor["estado"]) => e === "refunded" || e === "refunded partial";
 
+/** `ultimoMotivo` que deja `payouts/estados.ts` al marcar pagado un cobro por un PayOut con success. */
+export const MOTIVO_PAGADO_POR_PAYOUT = "pagado_por_payout";
+/** Motivo (código) del posible pago doble. El reembolso solo se propone. */
+export const MOTIVO_POSIBLE_PAGO_DOBLE = "posible_pago_doble";
+
 /** Decide qué hacer con el cobro ACTUAL (leído dentro de la transacción) dado lo que respondió el proveedor. */
 export function decidirConciliacion(cobro: CobroParaConciliar, consulta: Consulta, ctx: ContextoDecision): Decision {
   if (!consulta.ok) {
@@ -102,6 +113,17 @@ export function decidirConciliacion(cobro: CobroParaConciliar, consulta: Consult
 
   if (ctx.verificationKeyNotificada && consultado.verificationKey && ctx.verificationKeyNotificada !== consultado.verificationKey) {
     return auditarSoloSiCambia(cobro, "cobro.conciliar", "rechazado", "verificacion_verification_key");
+  }
+
+  if (verificacion.ok && cobro.ultimoMotivo === MOTIVO_PAGADO_POR_PAYOUT) {
+    // Ya se pagó con wallet y Payku confirma también el link: posible pago doble.
+    // No cambia el estado; alerta visible que PROPONE el reembolso (nunca se ejecuta).
+    return {
+      cambios: null,
+      auditoria: { accion: "cobro.alerta", resultado: "error", motivo: `${MOTIVO_POSIBLE_PAGO_DOBLE};reembolso=propuesto` },
+      ultimoMotivo: MOTIVO_POSIBLE_PAGO_DOBLE,
+      alertaPagoDoble: true,
+    };
   }
 
   if (verificacion.ok) {
@@ -179,6 +201,12 @@ export interface DepsConciliacion {
    */
   aplicar(cobroId: string, decidir: (actual: CobroParaConciliar) => DecisionAplicable): Promise<DecisionAplicable>;
   ahora(): number;
+  /**
+   * Crea la alerta visible de posible pago doble para el dueño del cobro
+   * (`registrarAlertaPagoDoble` de `alertas/pago-doble.ts`). Opcional: sin ella
+   * queda solo la auditoría `posible_pago_doble`.
+   */
+  alertarPagoDoble?(cobro: CobroParaConciliar): Promise<void>;
 }
 
 export type ResultadoNotificacion =
@@ -209,5 +237,13 @@ export async function procesarNotificacionPayku(
     ...decidirConciliacion(actual, consulta, ctx),
     ...(consulta.ok ? { consultaExitosaEn: ahora } : {}),
   }));
+  if (decision.alertaPagoDoble && deps.alertarPagoDoble) {
+    try {
+      await deps.alertarPagoDoble(reserva.cobro);
+    } catch (e) {
+      // La auditoría ya quedó; el id de la alerta es determinista y se puede reintentar a mano.
+      console.error("conciliacion: no se pudo crear la alerta de pago doble", e instanceof Error ? e.name : "desconocido");
+    }
+  }
   return { tipo: "procesado", decision };
 }

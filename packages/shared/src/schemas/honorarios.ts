@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ClpPositivoSchema, DocBaseSchema, FechaSchema, IdSchema, InstanteSchema } from "./common";
+import { BlindIndexSchema, ClpPositivoSchema, DocBaseSchema, FechaSchema, IdSchema, InstanteSchema } from "./common";
 
 /** Acuerdo freelancer ↔ cliente (§6.3). ownerUid = freelancer. */
 export const AgreementSchema = DocBaseSchema.extend({
@@ -72,6 +72,12 @@ export const ReceiptSchema = DocBaseSchema.extend({
   tasaBp: z.number().int().min(0).max(10000),
   conRetencion: z.boolean(),
   origen: z.enum(["mock", "rcv_archivo", "manual"]),
+  /**
+   * Blind index del RUT del emisor (HMAC `rut:v1:` con el pepper de blind index, el
+   * mismo de la cuenta de cobro). El PayOut exige que calce con `titularRutIndex` de
+   * la cuenta de destino (ADR-0008 §4); si falta, el PayOut se rechaza (falla cerrado).
+   */
+  emisorRutIndex: BlindIndexSchema.optional(),
   cruce: z
     .object({
       estado: z.enum(["calza", "no_calza", "sin_acuerdo"]),

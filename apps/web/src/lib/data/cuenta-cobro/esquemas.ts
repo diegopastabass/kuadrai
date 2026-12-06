@@ -11,8 +11,8 @@ import { bancoPorCodigo, CODIGO_BANCO_ESTADO } from "./bancos";
 export const RUTA_CUENTA_COBRO = "/cuenta-cobro";
 export const URL_REAUTENTICAR = `/login?next=${encodeURIComponent(RUTA_CUENTA_COBRO)}`;
 
-/** 10 registros por hora (`rateLimits/{uid}.cuentaCobro`). */
-export const LIMITE_REGISTRAR_CUENTA: ReglaLimite = { max: 10, ventanaMs: 3_600_000 };
+/** 3 registros por día (`rateLimits/{uid}.cuentaCobro`): cambiar de cuenta seguido es señal de fraude (T-44c). */
+export const LIMITE_REGISTRAR_CUENTA: ReglaLimite = { max: 3, ventanaMs: 86_400_000 };
 /** 30 bajas por hora (`rateLimits/{uid}.revocarCuentaCobro`). */
 export const LIMITE_REVOCAR_CUENTA: ReglaLimite = { max: 30, ventanaMs: 3_600_000 };
 

@@ -14,6 +14,10 @@ import {
   LedgerSchema,
   MandateSchema,
   ObligationSchema,
+  PayoutAccountIndexSchema,
+  PayoutAccountSchema,
+  PayoutSchema,
+  PreparedPaymentSchema,
   ReceiptSchema,
   ReconciliationRuleSchema,
   ReconciliationSchema,
@@ -28,7 +32,7 @@ import { detectarComprasSospechosas, severidadDe } from "../../agents/src/riesgo
 import { verificarMandato } from "../../agents/src/mandatos/verificar";
 import { derivarClaveMandato, evaluarPagoPreparado, verificarFirmaMandato } from "../../agents/src/pagos";
 import { PEPPER_TOKENS_DEMO } from "./credenciales-demo";
-import { generarSeed } from "./generar";
+import { generarSeed, idCuentaCobroSeed, indiceCuentaBancaria, indiceRut } from "./generar";
 import { esRutSintetico } from "./rut-sintetico";
 import { conteosPorColeccion, type Seed } from "./tipos";
 import { calcularRetencion, panSinteticoInvalido, pasaLuhn, tasaRetencionBp } from "./util";
@@ -84,6 +88,10 @@ const ESQUEMAS: Record<string, { parse(d: unknown): unknown }> = {
   [COLLECTIONS.savingsGoals]: SavingsGoalSchema,
   [COLLECTIONS.consents]: ConsentSchema,
   [COLLECTIONS.mandates]: MandateSchema,
+  [COLLECTIONS.payoutAccounts]: PayoutAccountSchema,
+  [COLLECTIONS.payoutAccountIndex]: PayoutAccountIndexSchema,
+  [COLLECTIONS.preparedPayments]: PreparedPaymentSchema,
+  [COLLECTIONS.payouts]: PayoutSchema,
 };
 
 const docs = (seed: Seed, coleccion: string) => seed.documentos.filter((d) => d.coleccion === coleccion).map((d) => d.data as Record<string, unknown>);
@@ -330,5 +338,60 @@ describe("pagos preparados del seed (T-10c)", () => {
     );
     expect(resultado["chg-diego-002"]).toMatchObject({ estado: "listo", motivosBloqueo: [] });
     expect(resultado["chg-diego-003"]).toMatchObject({ estado: "bloqueado", verificaciones: { documentoCalza: false, dentroDeMandato: true } });
+  });
+});
+
+describe("cuenta de cobro de Diego para la wallet (T-44c)", () => {
+  it("el titular calza con el emisor de sus boletas, está activa hace más de 24 h y tiene su reserva", async () => {
+    const { seed, llamadas } = await correr();
+    const cuentas = docs(seed, COLLECTIONS.payoutAccounts).map((d) => PayoutAccountSchema.parse(d));
+    expect(cuentas).toHaveLength(1);
+    const cuenta = cuentas[0]!;
+    expect(cuenta).toMatchObject({ ownerUid: "seed-diego", estado: "activa", bancoCodigo: "0001", tipoCuenta: "2", ultimos4: "0987" });
+    expect(AHORA - cuenta.activadaEn!).toBeGreaterThan(24 * 3_600_000);
+    expect(cuenta.cuentaIndex).toBe(indiceCuentaBancaria("0001", "123450987"));
+    expect(cuenta.id).toBe(idCuentaCobroSeed("seed-diego", cuenta.cuentaIndex));
+
+    // El RUT sellado de la cuenta es el del perfil de Diego, y sus boletas llevan ese mismo blind index.
+    const rutSellado = llamadas.find((l) => l.aad === `seed-diego:payoutAccounts/${cuenta.id}` && /^\d{7,8}-[\dK]$/.test(l.plain))!.plain;
+    expect(cuenta.titularRutIndex).toBe(indiceRut(rutSellado));
+    const perfil = docs(seed, COLLECTIONS.users).find((u) => u.uid === "seed-diego")!;
+    expect(perfil.rutIndex).toBe(cuenta.titularRutIndex);
+    const boletas = docs(seed, COLLECTIONS.receipts).map((d) => ReceiptSchema.parse(d));
+    for (const b of boletas.filter((r) => r.ownerUid === "seed-diego")) expect(b.emisorRutIndex).toBe(cuenta.titularRutIndex);
+    expect(boletas.every((b) => b.emisorRutIndex !== undefined)).toBe(true);
+    const paula = boletas.find((b) => b.ownerUid === "seed-paula")!;
+    expect(paula.emisorRutIndex).toBe(docs(seed, COLLECTIONS.users).find((u) => u.uid === "seed-paula")!.rutIndex);
+
+    const reservas = docs(seed, COLLECTIONS.payoutAccountIndex).map((d) => PayoutAccountIndexSchema.parse(d));
+    expect(reservas).toEqual([expect.objectContaining({ id: cuenta.cuentaIndex, ownerUid: "seed-diego", payoutAccountId: cuenta.id })]);
+
+    // Nada de la cuenta en claro.
+    const json = JSON.stringify(cuenta);
+    for (const dato of ["00123450987", "123450987", rutSellado, "Diego Morales"]) expect(json).not.toContain(dato);
+  });
+});
+
+describe("payout histórico de la wallet (T-44c, demo)", () => {
+  it("hay un success previo hacia la cuenta de Diego, coherente con su cobro pagado y su pago preparado", async () => {
+    const { seed } = await correr();
+    const cuenta = PayoutAccountSchema.parse(docs(seed, COLLECTIONS.payoutAccounts)[0]);
+    const payouts = docs(seed, COLLECTIONS.payouts).map((d) => PayoutSchema.parse(d));
+    expect(payouts).toHaveLength(1);
+    const p = payouts[0]!;
+    expect(p).toMatchObject({ id: "pp-chg-diego-wallet-01", ownerUid: "seed-rodrigo", cobradorId: "seed-diego", payoutAccountId: cuenta.id, estado: "success" });
+    // Después de activar la cuenta y dentro del tope del primer payout.
+    expect(p.creadoEn).toBeGreaterThan(cuenta.activadaEn! + 24 * 3_600_000);
+    expect(p.monto).toBeLessThanOrEqual(100_000);
+
+    const cobro = ChargeSchema.parse(docs(seed, COLLECTIONS.charges).find((c) => c.id === p.chargeId));
+    expect(cobro).toMatchObject({ ownerUid: "seed-diego", estado: "pagado", ultimoMotivo: "pagado_por_payout", monto: p.monto, origen: { tipo: "acuerdo", id: "agr-diego-austral" } });
+    const pp = PreparedPaymentSchema.parse(docs(seed, COLLECTIONS.preparedPayments).find((d) => d.id === p.preparedPaymentId));
+    expect(pp).toMatchObject({ ownerUid: "seed-rodrigo", chargeId: cobro.id, cobradorId: "seed-diego", monto: p.monto, estado: "pagado_por_usuario" });
+
+    // El pago de la demo (chg-diego-002) supera $100.000: sin este success caería en el tope del primer payout.
+    const demo = ChargeSchema.parse(docs(seed, COLLECTIONS.charges).find((c) => c.id === "chg-diego-002"));
+    expect(demo.monto).toBeGreaterThan(100_000);
+    expect(demo.monto).toBeLessThanOrEqual(300_000);
   });
 });

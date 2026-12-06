@@ -10,6 +10,7 @@
  * - Cada documento pasa por su esquema Zod (`parse`) antes de devolverse.
  * - Montos siempre enteros CLP.
  */
+import { createHash } from "node:crypto";
 import { aadPara, blindIndex, blindIndexRut, hmacHex, type FieldSealer } from "@kuadrai/crypto";
 import {
   AgreementSchema,
@@ -23,6 +24,10 @@ import {
   LedgerSchema,
   MandateSchema,
   ObligationSchema,
+  PayoutAccountIndexSchema,
+  PayoutAccountSchema,
+  PayoutSchema,
+  PreparedPaymentSchema,
   ReceiptSchema,
   ReconciliationRuleSchema,
   ReconciliationSchema,
@@ -71,6 +76,20 @@ export const UIDS = {
 /** Blind index de RUT con el pepper de demo (prefijo `rut:v1:` lo pone `blindIndexRut`). */
 export function indiceRut(rut: string): string {
   return blindIndexRut(rut, PEPPER_BLIND_INDEX_DEMO);
+}
+
+/**
+ * Blind index del par banco + cuenta: MISMA fórmula que `indiceCuenta` de
+ * apps/web/src/lib/data/cuenta-cobro/servidor.ts (dominio `cuenta:v1:`, sin ceros a la izquierda).
+ */
+export function indiceCuentaBancaria(bancoCodigo: string, numeroCuenta: string): string {
+  const numero = numeroCuenta.replace(/^0+(?=\d)/, "");
+  return blindIndex(`cuenta:v1:${bancoCodigo.padStart(4, "0")}:${numero}`, PEPPER_BLIND_INDEX_DEMO);
+}
+
+/** Id determinista de la cuenta de cobro: MISMA fórmula que `idCuentaCobro` del servidor. */
+export function idCuentaCobroSeed(uid: string, cuentaIndex: string): string {
+  return `pa-${createHash("sha256").update(`${uid}:${cuentaIndex}`).digest("hex").slice(0, 40)}`;
 }
 
 /** Teléfono normalizado a solo dígitos ("+56 9 0000 1234" → "56900001234"). */
@@ -347,6 +366,7 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
     folio: folioBheDiego,
     fechaEmision: fechaBoletaDiego,
     agreementId: agreement.id,
+    emisorRutIndex: indiceRut(rutDiego.normalizado),
     periodo: { desde: confirmados[0]!, hasta: confirmados[confirmados.length - 1]! },
     bruto: retDiego.bruto,
     retencion: retDiego.retencion,
@@ -366,6 +386,7 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
     tipo: "BHE",
     folio: folioBhePaula,
     fechaEmision: fechaBoletaPaula,
+    emisorRutIndex: indiceRut(rutPaula.normalizado),
     bruto: retPaula.bruto,
     retencion: retPaula.retencion,
     liquido: retPaula.liquido,
@@ -724,6 +745,7 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
     folio: folio(100, 999),
     fechaEmision: fechaBoletaDiego2,
     agreementId: agreement.id,
+    emisorRutIndex: indiceRut(rutDiego.normalizado),
     periodo: { desde: periodo2[0]!, hasta: periodo2[periodo2.length - 1]! },
     bruto: retDiego2.bruto,
     retencion: retDiego2.retencion,
@@ -757,6 +779,83 @@ export async function generarSeed(opts: OpcionesSeed): Promise<Seed> {
     ...contenidoMandato,
     // JWS HS256 real con la subclave del pepper de DEMO: el servidor (emulador) lo acepta.
     firma: firmarMandato(derivarClaveMandato(PEPPER_TOKENS_DEMO), UIDS.rodrigo, contenidoMandato, t(-2)),
+  });
+
+  // ---------------------------------------------------------------- Cuenta de cobro de Diego (T-44c)
+  // Para la demo de "Pagar con wallet": cuenta activa hace 30 días (pasó el enfriamiento de 24 h),
+  // a nombre del mismo RUT que emitió sus boletas, sellada igual que la registra el servidor
+  // (AAD = uid + "payoutAccounts/{id}") y con su reserva del número de cuenta.
+  // Número sintético; no usa el PRNG para no mover la secuencia de los datos anteriores.
+  const bancoDiego = { codigo: "0001", nombre: "Banco de Chile" };
+  const numeroCuentaDiego = "00123450987";
+  const cuentaIndexDiego = indiceCuentaBancaria(bancoDiego.codigo, numeroCuentaDiego);
+  const idCuentaDiego = idCuentaCobroSeed(UIDS.diego, cuentaIndexDiego);
+  acc.agregar(COLLECTIONS.payoutAccounts, PayoutAccountSchema, {
+    ...base(idCuentaDiego, UIDS.diego, -30),
+    bancoCodigo: bancoDiego.codigo,
+    bancoNombre: bancoDiego.nombre,
+    tipoCuenta: "2",
+    ultimos4: numeroCuentaDiego.slice(-4),
+    titularNombreSealed: await sellar(UIDS.diego, COLLECTIONS.payoutAccounts, idCuentaDiego, "Diego Morales Demo"),
+    titularRutSealed: await sellar(UIDS.diego, COLLECTIONS.payoutAccounts, idCuentaDiego, rutDiego.normalizado),
+    numeroCuentaSealed: await sellar(UIDS.diego, COLLECTIONS.payoutAccounts, idCuentaDiego, numeroCuentaDiego),
+    titularRutIndex: indiceRut(rutDiego.normalizado),
+    cuentaIndex: cuentaIndexDiego,
+    estado: "activa",
+    activadaEn: t(-30),
+  });
+  acc.agregar(COLLECTIONS.payoutAccountIndex, PayoutAccountIndexSchema, {
+    ...base(cuentaIndexDiego, UIDS.diego, -30),
+    payoutAccountId: idCuentaDiego,
+  });
+
+  // Pago histórico con wallet (hace 20 días): Rodrigo le pagó a Diego un día de ajuste del portal
+  // con un PayOut del sandbox (mock) que quedó `success`. Coherente con lo que deja el servidor:
+  // cobro `pagado` con `ultimoMotivo: pagado_por_payout`, pago preparado `pagado_por_usuario`
+  // y payout `success` reconsultado. Así esta cuenta ya tiene un éxito previo y el pago de
+  // chg-diego-002 no cae en el tope reducido del PRIMER payout (no se relaja ningún tope).
+  // El seed no arma auditoría (la cadena la escribe solo el servidor).
+  const diasHistorico = -20;
+  const montoHistorico = calcularRetencion(montoServicio(1, tarifaDia), tasaRetencionBp(f(diasHistorico))).liquido;
+  const chgHistorico = "chg-diego-wallet-01";
+  const ppHistorico = `pp-${chgHistorico}`;
+  const refHistorico = referencia("DIE");
+  acc.agregar(COLLECTIONS.charges, ChargeSchema, {
+    ...base(chgHistorico, UIDS.diego, diasHistorico - 1, diasHistorico),
+    referencia: refHistorico,
+    provider: "mock",
+    providerId: `mock_${refHistorico}`,
+    url: urlMock(refHistorico),
+    monto: montoHistorico,
+    asunto: "Honorarios ajuste del portal (1 día)",
+    estado: "pagado",
+    origen: { tipo: "acuerdo", id: agreement.id },
+    pagadoEn: t(diasHistorico),
+    verificadoEn: t(diasHistorico),
+    ultimoMotivo: "pagado_por_payout",
+  });
+  acc.agregar(COLLECTIONS.preparedPayments, PreparedPaymentSchema, {
+    ...base(ppHistorico, UIDS.rodrigo, diasHistorico - 1, diasHistorico),
+    chargeId: chgHistorico,
+    cobradorId: UIDS.diego,
+    monto: montoHistorico,
+    verificaciones: { serviciosConfirmados: true, documentoCalza: true, riesgoOk: true, dentroDeMandato: true, segundaAprobacion: "no_requerida" },
+    puntajeRiesgo: 0,
+    motivosBloqueo: [],
+    estado: "pagado_por_usuario",
+  });
+  acc.agregar(COLLECTIONS.payouts, PayoutSchema, {
+    ...base(ppHistorico, UIDS.rodrigo, diasHistorico - 1, diasHistorico),
+    preparedPaymentId: ppHistorico,
+    chargeId: chgHistorico,
+    cobradorId: UIDS.diego,
+    payoutAccountId: idCuentaDiego,
+    monto: montoHistorico,
+    estado: "success",
+    identificadorPayout: `mockpo_${ppHistorico}`,
+    // Solo el hash de una firma (la firma real nunca se guarda); esta es sintética.
+    firmaHash: createHash("sha256").update(`seed-firma-wallet:${ppHistorico}`).digest("hex"),
+    ultimaReconsultaEn: t(diasHistorico),
   });
 
   return { usuarios, documentos: acc.docs };

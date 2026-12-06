@@ -10,9 +10,9 @@ import "server-only";
  * - `vistaCuentaCobro(uid)`: lo que ve la página (banco + últimos 4), sin descifrar.
  *
  * Contrato para T-44c: el payout se rechaza si `cuenta.titularRutIndex` no
- * calza con el blind index del RUT del emisor de la boleta (ADR-0008 §4). Aquí
- * solo se verifica contra `users/{uid}.rutIndex` cuando el perfil lo tiene;
- * las boletas (`receipts`) no guardan el RUT del emisor.
+ * calza con `receipts.emisorRutIndex` (blind index del RUT del emisor, ADR-0008
+ * §4). Al registrar la cuenta solo se verifica contra `users/{uid}.rutIndex`
+ * cuando el perfil lo tiene.
  */
 import { createHash } from "node:crypto";
 import { inspect } from "node:util";
@@ -27,6 +27,19 @@ import { ETIQUETAS_TIPO_CUENTA, type VistaCuentaCobro } from "./esquemas";
 const LIMITE_ACTIVAS = 10;
 
 export const cuentasCobro = () => firestoreAdmin().collection(COLLECTIONS.payoutAccounts);
+
+/** Reservas de números de cuenta (`payoutAccountIndex/{cuentaIndex}`, T-44c). */
+export const reservasCuenta = () => firestoreAdmin().collection(COLLECTIONS.payoutAccountIndex);
+
+/**
+ * Dueño de la reserva de un número de cuenta, leída dentro de la transacción de
+ * T-44c. `null` si no hay reserva (cuenta anterior a T-44c) o si es ilegible.
+ */
+export async function duenoReservaCuenta(tx: Transaction, cuentaIndex: string): Promise<string | null> {
+  const snap = await tx.get(reservasCuenta().doc(cuentaIndex));
+  const dueno = snap.exists ? snap.get("ownerUid") : null;
+  return typeof dueno === "string" && dueno.length > 0 ? dueno : null;
+}
 
 export const rutaCuenta = (id: string) => `${COLLECTIONS.payoutAccounts}/${id}`;
 

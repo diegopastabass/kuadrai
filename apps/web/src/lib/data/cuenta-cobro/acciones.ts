@@ -8,12 +8,18 @@
  * `registrarCuentaCobro`:
  * 1. `requerirSesion()` + reautenticación reciente (`auth_time` < 5 min).
  * 2. Valida con Zod (RUT módulo 11, número solo dígitos, banco de la lista).
- * 3. En UNA transacción: límite 10 por hora (`rateLimits/{uid}.cuentaCobro`,
+ * 3. En UNA transacción: límite 3 por día (`rateLimits/{uid}.cuentaCobro`,
  *    con merge, se consume también si se rechaza para no servir de oráculo),
  *    titular = RUT del perfil si el perfil lo tiene, señal de cuenta mula
- *    (misma cuenta activa en OTRO uid → rechazo neutro), sellado AES-256-GCM de
+ *    (reserva `payoutAccountIndex/{cuentaIndex}` de OTRO uid, o la misma cuenta
+ *    activa en otro uid → rechazo neutro y auditado), sellado AES-256-GCM de
  *    titular, RUT y número (AAD = uid + `payoutAccounts/{id}`), revocación de la
  *    cuenta anterior y auditoría sin PII.
+ * 4. Reserva (T-44c): la primera vez que se registra un número de cuenta se crea
+ *    `payoutAccountIndex/{cuentaIndex}` con `tx.create`. Esa reserva liga la cuenta
+ *    a un solo uid y se conserva aunque la cuenta se revoque (señal histórica).
+ * 5. `activadaEn` (T-44c) se fija al crear, al reactivar una revocada y al cambiar
+ *    `titularRutIndex`; si no, se conserva. El enfriamiento del PayOut usa este campo.
  *
  * `revocarCuentaCobro`: da de baja la cuenta activa, con auditoría. No exige
  * reautenticación: cortar una cuenta comprometida tiene que ser fácil.
@@ -24,7 +30,7 @@ import "server-only";
 import type { Transaction } from "firebase-admin/firestore";
 import { refresh } from "next/cache";
 import { aadPara, blindIndexRut } from "@kuadrai/crypto";
-import { COLLECTIONS, PayoutAccountSchema, type PayoutAccount } from "@kuadrai/shared";
+import { COLLECTIONS, PayoutAccountIndexSchema, PayoutAccountSchema, type PayoutAccount, type PayoutAccountIndex } from "@kuadrai/shared";
 import { leerCabeza, registrarEnTransaccion, type EntradaAuditoria } from "@/lib/audit/registrar";
 import { reautenticacionReciente, requerirSesion } from "@/lib/auth/session";
 import { obtenerSealer, pepperBlindIndex } from "@/lib/crypto/sealer";
@@ -40,7 +46,7 @@ import {
   RUTA_CUENTA_COBRO,
   type EstadoCuentaCobro,
 } from "./esquemas";
-import { consultaActivasDe, consultaActivasPorCuenta, cuentasCobro, idCuentaCobro, indiceCuenta, rutaCuenta } from "./servidor";
+import { consultaActivasDe, consultaActivasPorCuenta, cuentasCobro, idCuentaCobro, indiceCuenta, reservasCuenta, rutaCuenta } from "./servidor";
 
 const ACCION_REGISTRAR = "cuenta_cobro.registrar";
 const ACCION_REVOCAR = "cuenta_cobro.revocar";
@@ -96,6 +102,8 @@ export async function registrarCuentaCobro(_previo: EstadoCuentaCobro, entrada: 
       const perfil = await tx.get(db.collection(COLLECTIONS.users).doc(uid));
       const activasPropias = await tx.get(consultaActivasDe(uid));
       const mismaCuenta = await tx.get(consultaActivasPorCuenta(cuentaIndex));
+      const reservaRef = reservasCuenta().doc(cuentaIndex);
+      const reserva = await tx.get(reservaRef);
       const existente = await tx.get(ref);
       const cabeza = await leerCabeza(tx, uid);
 
@@ -109,7 +117,12 @@ export async function registrarCuentaCobro(_previo: EstadoCuentaCobro, entrada: 
         return { estado: "error", mensaje: MENSAJES_CUENTA_COBRO.titularDistinto, porCampo: { titularRut: MENSAJES_CUENTA_COBRO.titularDistinto } };
       }
 
-      // Señal de cuenta mula: la misma cuenta activa en otro usuario. Mensaje neutro y sin datos del otro.
+      // Señal de cuenta mula: la cuenta está reservada por otro uid (aunque la haya revocado)
+      // o activa en otro usuario (cuentas anteriores a la reserva). Mensaje neutro y sin datos del otro.
+      if (reserva.exists && reserva.get("ownerUid") !== uid) {
+        auditar(tx, cabeza, [evento(uid, ACCION_REGISTRAR, id, "rechazado", "causa=cuenta_reservada")]);
+        return { estado: "error", mensaje: MENSAJES_CUENTA_COBRO.rechazoNeutro };
+      }
       if (mismaCuenta.docs.some((d) => d.get("ownerUid") !== uid)) {
         auditar(tx, cabeza, [evento(uid, ACCION_REGISTRAR, id, "rechazado", "causa=cuenta_compartida")]);
         return { estado: "error", mensaje: MENSAJES_CUENTA_COBRO.rechazoNeutro };
@@ -122,6 +135,14 @@ export async function registrarCuentaCobro(_previo: EstadoCuentaCobro, entrada: 
         sealer.seal(e.numeroCuenta, aad),
       ]);
       const previo = existente.exists ? existente.get("creadoEn") : undefined;
+      const activadaPrevia = existente.exists ? existente.get("activadaEn") : undefined;
+      // Se reactiva el enfriamiento al crear, al reactivar una revocada o si cambia el titular.
+      const reactivar =
+        !existente.exists ||
+        existente.get("estado") !== "activa" ||
+        existente.get("titularRutIndex") !== titularRutIndex ||
+        typeof activadaPrevia !== "number";
+      const activadaEn = reactivar ? ahora : (activadaPrevia as number);
       const cuenta: PayoutAccount = PayoutAccountSchema.parse({
         id,
         ownerUid: uid,
@@ -137,8 +158,16 @@ export async function registrarCuentaCobro(_previo: EstadoCuentaCobro, entrada: 
         titularRutIndex,
         cuentaIndex,
         estado: "activa",
+        activadaEn,
       } satisfies PayoutAccount);
       tx.set(ref, cuenta);
+      if (!reserva.exists) {
+        // `create`: si otra transacción la tomó entre medio, esta falla entera (nadie comparte la cuenta).
+        tx.create(
+          reservaRef,
+          PayoutAccountIndexSchema.parse({ id: cuentaIndex, ownerUid: uid, creadoEn: ahora, actualizadoEn: ahora, payoutAccountId: id } satisfies PayoutAccountIndex),
+        );
+      }
 
       // Reemplazar revoca la anterior: una sola cuenta activa por usuario.
       const anteriores = activasPropias.docs.filter((d) => d.id !== id && d.get("ownerUid") === uid);

@@ -329,3 +329,55 @@ describe("procesarNotificacionPayku", () => {
     expect(auditoria.at(-1)?.motivo).toBe("pago_simulado_demo");
   });
 });
+
+describe("pago doble: cobro pagado por PayOut que Payku confirma también por PayIn (T-44c)", () => {
+  const PAGADO_POR_PAYOUT: CobroParaConciliar = { ...COBRO, estado: "pagado", ultimoMotivo: "pagado_por_payout" };
+
+  it("decide la alerta (sin cambiar el estado) y solo PROPONE el reembolso", () => {
+    expect(decidirConciliacion(PAGADO_POR_PAYOUT, { ok: true, estado: PAGADO }, CTX)).toEqual({
+      cambios: null,
+      auditoria: { accion: "cobro.alerta", resultado: "error", motivo: "posible_pago_doble;reembolso=propuesto" },
+      ultimoMotivo: "posible_pago_doble",
+      alertaPagoDoble: true,
+    });
+    // PayIn aún pendiente: no hay pago doble.
+    expect(decidirConciliacion(PAGADO_POR_PAYOUT, { ok: true, estado: { ...PAGADO, estado: "pending" } }, CTX)).toEqual({ cambios: null, auditoria: null });
+    // Un cobro pagado por el link (no por payout) sigue idempotente.
+    expect(decidirConciliacion({ ...COBRO, estado: "pagado" }, { ok: true, estado: PAGADO }, CTX)).toEqual({ cambios: null, auditoria: null });
+  });
+
+  it("procesarNotificacionPayku pide la alerta visible una sola vez y no toca el estado", async () => {
+    const { deps, cobros, auditoria, reloj } = depsEnMemoria(async () => PAGADO, PAGADO_POR_PAYOUT);
+    const alertarPagoDoble = vi.fn(async () => undefined);
+    deps.alertarPagoDoble = alertarPagoDoble;
+    await procesarNotificacionPayku({ cobroId: "chg-1" }, deps);
+    expect(alertarPagoDoble).toHaveBeenCalledTimes(1);
+    expect(alertarPagoDoble).toHaveBeenCalledWith(expect.objectContaining({ id: "chg-1", ownerUid: "uid-1", monto: 18_000 }));
+    expect(cobros.get("chg-1")).toMatchObject({ estado: "pagado", ultimoMotivo: "posible_pago_doble" });
+    expect(auditoria).toEqual([{ accion: "cobro.alerta", resultado: "error", motivo: "posible_pago_doble;reembolso=propuesto" }]);
+
+    reloj.t += ENFRIAMIENTO_CONSULTA_MS + 1;
+    await procesarNotificacionPayku({ cobroId: "chg-1" }, deps);
+    expect(alertarPagoDoble).toHaveBeenCalledTimes(1);
+    expect(auditoria).toHaveLength(1);
+  });
+
+  it("si crear la alerta falla, la conciliación igual termina (la auditoría ya quedó) y el log no lleva datos", async () => {
+    const { deps, auditoria } = depsEnMemoria(async () => PAGADO, PAGADO_POR_PAYOUT);
+    deps.alertarPagoDoble = vi.fn(async () => {
+      throw new Error("uid-1 KUA-ABC234");
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const r = await procesarNotificacionPayku({ cobroId: "chg-1" }, deps);
+    expect(r.tipo).toBe("procesado");
+    expect(auditoria).toHaveLength(1);
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/uid-1|KUA-/);
+    log.mockRestore();
+  });
+
+  it("sin la dependencia, queda solo la auditoría", async () => {
+    const { deps, auditoria } = depsEnMemoria(async () => PAGADO, PAGADO_POR_PAYOUT);
+    await expect(procesarNotificacionPayku({ cobroId: "chg-1" }, deps)).resolves.toMatchObject({ tipo: "procesado" });
+    expect(auditoria.map((a) => a.motivo)).toEqual(["posible_pago_doble;reembolso=propuesto"]);
+  });
+});

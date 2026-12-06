@@ -23,6 +23,18 @@ export const LevantarRetencionSchema = z.strictObject({
   confirmoContactoConBanco: z.literal(true),
 });
 
+/** Id determinista de una alerta de posible pago doble: "pd-" + 40 hex (T-44c). */
+export const AlertIdPagoDobleSchema = z.string().regex(/^pd-[0-9a-f]{40}$/, "Id de alerta inválido");
+
+/**
+ * Marcar revisada o descartar una alerta de posible pago doble. Solo cambia el
+ * estado de la alerta: el reembolso queda propuesto, nunca se ejecuta.
+ */
+export const RevisarAlertaPagoDobleSchema = z.strictObject({
+  alertId: AlertIdPagoDobleSchema,
+  decision: z.enum(["revisada", "descartada"]),
+});
+
 /** Qué congela una retención interna de compra sospechosa. */
 export const ALCANCE_RETENCION_COMPRA = ["mandatos", "pagos_preparados", "cobros_automaticos"] as const;
 
@@ -32,6 +44,19 @@ export const ETIQUETAS_ESTADO_ALERTA: Record<Alert["estado"], string> = {
   no_reconocida: "No la reconociste",
   descartada: "Descartada",
 };
+
+/** Etiquetas del estado de una alerta de posible pago doble (revisada se guarda como `confirmada_por_usuario`). */
+export const ETIQUETAS_ESTADO_PAGO_DOBLE: Record<Alert["estado"], string> = {
+  abierta: "Revisa el posible pago doble",
+  confirmada_por_usuario: "Revisada",
+  no_reconocida: "Revisada",
+  descartada: "Descartada",
+};
+
+/** Etiqueta del estado según el tipo de alerta. */
+export function etiquetaEstadoAlerta(a: Pick<Alert, "tipo" | "estado">): string {
+  return a.tipo === "posible_pago_doble" ? ETIQUETAS_ESTADO_PAGO_DOBLE[a.estado] : ETIQUETAS_ESTADO_ALERTA[a.estado];
+}
 
 /** "26 veces", "3,5 veces" a partir del múltiplo ×100 (sin float). */
 export function textoMultiplo(multiploX100: number): string {

@@ -31,8 +31,29 @@ export const PayoutAccountSchema = DocBaseSchema.extend({
   /** Blind index del par banco + cuenta: detecta una misma cuenta usada por varios receptores (mula). */
   cuentaIndex: z.string().regex(/^[0-9a-f]{64}$/),
   estado: z.enum(["activa", "revocada"]),
+  /**
+   * Cuándo empezó a valer como destino (T-44c): se fija al crear, al reactivar y al
+   * cambiar `titularRutIndex`. El enfriamiento de la cuenta nueva usa este campo,
+   * nunca `creadoEn`. Opcional por compatibilidad con cuentas de T-44a: si falta,
+   * la cuenta se trata como recién activada (falla cerrado).
+   */
+  activadaEn: InstanteSchema.optional(),
 });
 export type PayoutAccount = z.infer<typeof PayoutAccountSchema>;
+
+/**
+ * Reserva de un número de cuenta (`payoutAccountIndex/{cuentaIndex}`, T-44c): un par
+ * banco + cuenta pertenece a un solo uid. Se crea con `tx.create` al registrar la
+ * cuenta y se conserva aunque la cuenta se revoque, como señal histórica de cuenta
+ * mula. Solo servidor (SERVER_ONLY_COLLECTIONS).
+ */
+export const PayoutAccountIndexSchema = DocBaseSchema.extend({
+  /** = `cuentaIndex` (blind index del par banco + cuenta). */
+  id: z.string().regex(/^[0-9a-f]{64}$/),
+  /** Cuenta de cobro que tomó la reserva por primera vez. */
+  payoutAccountId: IdSchema,
+});
+export type PayoutAccountIndex = z.infer<typeof PayoutAccountIndexSchema>;
 
 /** Estados de un payout: los de Payku más los propios del flujo de kuadrAI. */
 export const EstadoPayoutSchema = z.enum([

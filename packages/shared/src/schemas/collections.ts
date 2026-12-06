@@ -28,6 +28,8 @@ export const COLLECTIONS = {
   mandates: "mandates",
   /** Cuentas de cobro del receptor para PayOut en sandbox (ADR-0008): datos sellados, solo servidor. */
   payoutAccounts: "payoutAccounts",
+  /** Reserva de un número de cuenta para un solo uid, payoutAccountIndex/{cuentaIndex} (T-44c): solo servidor. */
+  payoutAccountIndex: "payoutAccountIndex",
   /** PayOut de la wallet de la pyme en sandbox (ADR-0008): solo servidor. */
   payouts: "payouts",
   /** Reservas e idempotencia de operaciones de dinero ({uid}_{key}): solo servidor. */
@@ -84,6 +86,7 @@ export const SERVER_ONLY_COLLECTIONS = [
   COLLECTIONS.auditHeads,
   COLLECTIONS.rateLimits,
   COLLECTIONS.payoutAccounts,
+  COLLECTIONS.payoutAccountIndex,
   COLLECTIONS.payouts,
   COLLECTIONS.idempotency,
 ] as const;

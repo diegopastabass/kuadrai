@@ -18,6 +18,8 @@ import "server-only";
  *   cobrador pasa a `pagado` (`ultimoMotivo: pagado_por_payout`), para que nadie
  *   pague también el link. La anulación del link en Payku queda solo PROPUESTA.
  *   Si el pago preparado no estaba `listo`, se audita `success_con_pp_<estado>`.
+ *   Ese caso y `cobro_ya_pagado_posible_doble_pago` crean además, en la misma
+ *   transacción, una alerta VISIBLE en `alerts` que propone el reembolso (T-44c).
  * - banking_error / fraud_prevention → si el pago preparado estaba `listo`, queda
  *   `bloqueado` con el motivo y se libera la reserva del mandato (como la
  *   cancelación de `pagos/preparar.ts`). Un `cancelado` no se toca.
@@ -42,6 +44,7 @@ import {
 } from "@kuadrai/shared";
 import { leerCabeza, registrarAuditoria, registrarEnTransaccion, type EntradaAuditoria } from "@/lib/audit/registrar";
 import { firestoreAdmin } from "@/lib/firebase/admin";
+import { crearAlertaPagoDobleEnTransaccion, leerAlertaPagoDoble } from "@/lib/data/alertas/pago-doble";
 import {
   ENFRIAMIENTO_RECONSULTA_PAYOUT_MS,
   ESTADOS_RECHAZO_PAYKU,
@@ -158,6 +161,10 @@ async function aplicarInterno(payoutId: string, hacia: EstadoPayout, motivo: str
       cobro = cP?.success && cP.data.ownerUid === payout.cobradorId ? cP.data : null;
     }
     const cobroMarcable = cobro !== null && COBRO_POR_PAGAR.has(cobro.estado);
+    // Posible pago doble (payments-risk): success con el cobro ya pagado o con el pago
+    // preparado fuera de "listo" → además del aviso en la auditoría, una alerta VISIBLE.
+    const alertaVisible = esExito && ((pp?.estado ?? "ausente") !== "listo" || (cobro !== null && COBRO_YA_PAGADO.has(cobro.estado)));
+    const lecturaAlerta = alertaVisible ? await leerAlertaPagoDoble(tx, uid, payoutId) : null;
     const auditar = await auditorEnTransaccion(tx, cobroMarcable && cobro ? [uid, cobro.ownerUid] : [uid]);
 
     // ---- Escrituras.
@@ -204,6 +211,8 @@ async function aplicarInterno(payoutId: string, hacia: EstadoPayout, motivo: str
         auditar({ ownerUid: uid, actor: o.actor, accion: "payout.alerta", recurso, resultado: "error", motivo: problema });
         cobroResultado = `;cobro=${problema}`;
       }
+      // El reembolso solo se PROPONE en la alerta (regla de dinero 1).
+      if (lecturaAlerta) crearAlertaPagoDobleEnTransaccion(tx, lecturaAlerta, { ownerUid: uid, monto: payout.monto, origen: "payout", ahora });
     } else if (esRechazo && pp?.estado === "listo") {
       tx.set(ppRef, PreparedPaymentSchema.parse({ ...pp, estado: "bloqueado", motivosBloqueo: [MOTIVO_BLOQUEO[hacia]!], actualizadoEn: ahora } satisfies PreparedPayment));
       ppDespues = "bloqueado";

@@ -5,7 +5,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { verificarCadena } from "@kuadrai/crypto";
-import type { AuditEvent, EstadoPayout } from "@kuadrai/shared";
+import { AlertSchema, type AuditEvent, type EstadoPayout } from "@kuadrai/shared";
 import { crearFirestoreMemoria, type Datos, type FirestoreMemoria } from "@/test/firestore-memoria";
 import type { ConsultorPayout } from "./estados";
 
@@ -18,6 +18,7 @@ vi.mock("./proveedor", () => ({
 }));
 
 const { aplicarEstadoPayout, reconsultarPayout, procesarNotificacionPayout } = await import("./estados");
+const { idAlertaPagoDoble } = await import("@/lib/data/alertas/pago-doble");
 
 const T0 = Date.parse("2026-12-05T15:00:00Z");
 const PYME = "u-pyme";
@@ -205,6 +206,36 @@ describe("reconsulta success: pago preparado y cobro PayIn (pago doble)", () => 
     expect(h.fs.leer("charges", "chg_1")!.estado).toBe(estado);
     expect(acciones()).toContainEqual(["payout.alerta", "error", "cobro_ya_pagado_posible_doble_pago"]);
     expect(cadenaValida()).toBe(true);
+    // Alerta VISIBLE para la pyme, en la misma transacción, que solo PROPONE el reembolso.
+    const alertas = Object.values(h.fs.docs("alerts"));
+    expect(alertas).toEqual([
+      expect.objectContaining({
+        id: idAlertaPagoDoble(PYME, PP),
+        ownerUid: PYME,
+        tipo: "posible_pago_doble",
+        severidad: "alta",
+        estado: "abierta",
+        resumen: expect.stringMatching(/^Posible pago doble de \$2\.000: .*kuadrAI no lo ejecuta\.$/),
+        retencion: expect.objectContaining({ activa: false }),
+      }),
+    ]);
+    expect(() => AlertSchema.parse(alertas[0])).not.toThrow();
+    const lote = h.fs.commits.find((l) => l.some((w) => w.col === "alerts"))!;
+    expect(lote.some((w) => w.col === "payouts")).toBe(true);
+    expect(lote.find((w) => w.col === "alerts")!.op).toBe("create");
+    expect(JSON.stringify(alertas)).not.toMatch(/u-cami|KUA-|po123/);
+  });
+
+  it("la alerta de pago doble no se duplica si ya existe", async () => {
+    h.fs.sembrar("charges", "chg_1", cobroDoc({ estado: "pagado" }));
+    h.fs.sembrar("alerts", idAlertaPagoDoble(PYME, PP), { id: idAlertaPagoDoble(PYME, PP), ownerUid: PYME, estado: "descartada" });
+    await reconsultarPayout(PP, { proveedor: consultor("success") });
+    expect(h.fs.leer("alerts", idAlertaPagoDoble(PYME, PP))).toEqual({ id: idAlertaPagoDoble(PYME, PP), ownerUid: PYME, estado: "descartada" });
+  });
+
+  it("success normal (pago listo y cobro por pagar): sin alerta", async () => {
+    await reconsultarPayout(PP, { proveedor: consultor("success") });
+    expect(h.fs.docs("alerts")).toEqual({});
   });
 
   it("cobro de otro dueño o inexistente: no lo toca y alerta", async () => {
@@ -220,6 +251,7 @@ describe("reconsulta success: pago preparado y cobro PayIn (pago doble)", () => 
     expect(acciones()).toContainEqual(["payout.alerta", "error", `success_con_pp_${estado}`]);
     expect(h.fs.leer("preparedPayments", PP)!.estado).toBe("pagado_por_usuario");
     expect(cadenaValida()).toBe(true);
+    expect(Object.values(h.fs.docs("alerts"))).toEqual([expect.objectContaining({ ownerUid: PYME, tipo: "posible_pago_doble", estado: "abierta" })]);
   });
 
   it("success sin monto: aplica (TODO sandbox) y audita verificacion_monto_ausente", async () => {

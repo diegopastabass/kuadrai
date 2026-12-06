@@ -11,7 +11,7 @@ import { evaluarLimite, mensajeEspera, type ReglaLimite } from "@/lib/data/docum
 import { hoySantiago, sumarDias } from "@/lib/data/finanzas-abiertas/vigencia";
 import { consultaRetencionesActivas, idAlertaCompra, RUTA_ALERTAS } from "./consultas";
 import { CONFIG_COMPRAS_SOSPECHOSAS, detectarComprasSospechosas, severidadDe } from "./detector";
-import { ALCANCE_RETENCION_COMPRA, LevantarRetencionSchema, ResponderAlertaSchema, resumenAlerta } from "./esquemas";
+import { ALCANCE_RETENCION_COMPRA, LevantarRetencionSchema, ResponderAlertaSchema, RevisarAlertaPagoDobleSchema, resumenAlerta } from "./esquemas";
 
 /**
  * Server Actions de alertas de compras sospechosas con RETENCIÓN INTERNA (T-42).
@@ -388,6 +388,55 @@ export async function levantarRetencion(entrada: unknown): Promise<ResultadoAler
     return plan.retenidoPorOtra
       ? { ok: true, mensaje: "Retención levantada para esta compra. Tus agentes siguen en pausa por otra alerta pendiente." }
       : { ok: true, mensaje: "Retención levantada. Tus agentes vuelven a funcionar." };
+  });
+
+  if (resultado.ok) refresh();
+  return resultado;
+}
+
+// ---------------------------------------------------------------- Posible pago doble (T-44c)
+
+/**
+ * Marca revisada (`confirmada_por_usuario`) o descarta (`descartada`) una alerta
+ * de posible pago doble. No tiene retención ni mandatos que cerrar, y no hace
+ * nada sobre la plata: el reembolso queda solo propuesto. Mismo resultado si la
+ * alerta no existe, es de otra persona o es de otro tipo.
+ */
+export async function revisarAlertaPagoDoble(entrada: unknown): Promise<ResultadoAlerta> {
+  const { uid } = await requerirSesion(RUTA_ALERTAS);
+  const r = RevisarAlertaPagoDobleSchema.safeParse(entrada);
+  if (!r.success) return NO_ENCONTRADA;
+  const { alertId, decision } = r.data;
+
+  const resultado = await firestoreAdmin().runTransaction(async (tx): Promise<ResultadoAlerta> => {
+    const lectura = await leerAlertaPropia(tx, uid, alertId);
+    if (!lectura.ok || lectura.alerta.tipo !== "posible_pago_doble") return NO_ENCONTRADA;
+    const alerta = lectura.alerta;
+    if (alerta.estado !== "abierta") return { ok: false, mensaje: "Ya revisaste esta alerta." };
+    const ahora = Date.now();
+    const cabeza = await leerCabeza(tx, uid);
+    tx.set(
+      alertas().doc(alertId),
+      AlertSchema.parse({
+        ...alerta,
+        actualizadoEn: ahora,
+        estado: decision === "revisada" ? "confirmada_por_usuario" : "descartada",
+        resueltaEn: ahora,
+      } satisfies Alert),
+    );
+    auditar(tx, cabeza, [
+      {
+        ownerUid: uid,
+        actor: actorUsuario(uid),
+        accion: "riesgo.alerta_pago_doble",
+        recurso: { coleccion: COLLECTIONS.alerts, id: alertId },
+        resultado: "ok",
+        motivo: `decision=${decision};reembolso=propuesto`,
+      },
+    ]);
+    return decision === "revisada"
+      ? { ok: true, mensaje: "Listo, marcamos la alerta como revisada. Si corresponde, pide el reembolso del pago repetido: kuadrAI no lo hace por ti." }
+      : { ok: true, mensaje: "Listo, descartamos la alerta." };
   });
 
   if (resultado.ok) refresh();

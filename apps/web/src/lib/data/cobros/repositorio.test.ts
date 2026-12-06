@@ -327,6 +327,23 @@ describe("depsConciliacionFirestore", () => {
       expect(guardado).not.toHaveProperty("ultimaConsultaEn");
     });
 
+    it("pago doble: cobro pagado por PayOut que el proveedor confirma por PayIn → alerta visible para quien cobra, sin cambiar el estado", async () => {
+      h.fs.sembrar("charges", "c1", cobro("c1", "u-cami", { estado: "pagado", ultimoMotivo: "pagado_por_payout" }));
+      registrarEnProveedor("c1", "success");
+      const deps = depsConciliacionFirestore(mock, actor);
+      await procesarNotificacionPayku({ cobroId: "c1" }, deps);
+      expect(h.fs.leer("charges", "c1")).toMatchObject({ estado: "pagado", ultimoMotivo: "posible_pago_doble" });
+      const alertas = Object.values(h.fs.docs("alerts"));
+      expect(alertas).toEqual([expect.objectContaining({ ownerUid: "u-cami", tipo: "posible_pago_doble", estado: "abierta", severidad: "alta" })]);
+      expect(auditoria().map((e) => [e.accion, e.resultado, e.motivo])).toEqual([["cobro.alerta", "error", "posible_pago_doble;reembolso=propuesto"]]);
+      expect(cadenaValida("u-cami")).toBe(true);
+      // Repetir (pasado el enfriamiento) no duplica la alerta ni la auditoría.
+      vi.setSystemTime(T0 + 60_000);
+      await procesarNotificacionPayku({ cobroId: "c1" }, deps);
+      expect(Object.keys(h.fs.docs("alerts"))).toHaveLength(1);
+      expect(auditoria()).toHaveLength(1);
+    });
+
     it("expone el proveedor, delega la consulta y usa el reloj", async () => {
       h.fs.sembrar("charges", "c1", cobro("c1", "u-cami"));
       registrarEnProveedor("c1");

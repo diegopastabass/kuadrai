@@ -22,7 +22,9 @@ vi.mock("@/lib/auth/session", () => ({
 }));
 vi.mock("next/cache", () => ({ refresh: h.refresh, revalidatePath: vi.fn() }));
 
-const { analizarMovimientos, responderAlerta, levantarRetencion } = await import("./acciones");
+const { analizarMovimientos, responderAlerta, levantarRetencion, revisarAlertaPagoDoble } = await import("./acciones");
+const { registrarAlertaPagoDoble, idAlertaPagoDoble } = await import("./pago-doble");
+const { etiquetaEstadoAlerta } = await import("./esquemas");
 const { hayRetencionActiva, listarAlertas, idAlertaCompra } = await import("./consultas");
 
 const UID = "u-paula";
@@ -452,5 +454,50 @@ describe("correcciones de auditoría", () => {
     for (let k = 0; k < 6; k++) h.fs.sembrar(COLLECTIONS.bankMovements, `viejo-${k}`, movimiento(`viejo-${k}`, UID, 430 + 30 * k, -70_000, "COMPRA TARJETA ZAPATERIA DEMO", "calzado"));
     h.fs.sembrar(COLLECTIONS.bankMovements, "mov-2m", movimiento("mov-2m", UID, 3, -2_000_000, "COMPRA TARJETA TIENDA NUEVA", "electronica"));
     expect((await analizarMovimientos()).mensaje).toMatch(/no encontramos/);
+  });
+});
+
+describe("alerta de posible pago doble (T-44c)", () => {
+  const ID = () => idAlertaPagoDoble(UID, "chg-1");
+  const eventosDe = (owner: string) => (Object.values(h.fs.docs(COLLECTIONS.audit)) as AuditEvent[]).filter((e) => e.ownerUid === owner);
+
+  it("listarAlertas la muestra con su tipo; marcarla revisada solo cambia la alerta y lo audita", async () => {
+    await registrarAlertaPagoDoble({ ownerUid: UID, recursoId: "chg-1", monto: 18_000, origen: "payin" });
+    const lista = await listarAlertas(UID);
+    expect(lista).toEqual([expect.objectContaining({ id: ID(), tipo: "posible_pago_doble", estado: "abierta" })]);
+    expect(etiquetaEstadoAlerta(lista[0]!)).toBe("Revisa el posible pago doble");
+
+    // Las respuestas de compras no aplican a esta alerta.
+    expect(await responderAlerta({ alertId: ID(), respuesta: "fui_yo" })).toEqual({ ok: false, mensaje: "No encontramos esa alerta." });
+
+    const antes = Object.keys(h.fs.docs(COLLECTIONS.mandates)).length;
+    const r = await revisarAlertaPagoDoble({ alertId: ID(), decision: "revisada" });
+    expect(r).toMatchObject({ ok: true, mensaje: expect.stringMatching(/reembolso.*kuadrAI no lo hace por ti/) });
+    const a = AlertSchema.parse(h.fs.leer(COLLECTIONS.alerts, ID()));
+    expect(a).toMatchObject({ estado: "confirmada_por_usuario", resueltaEn: Date.now() });
+    expect(etiquetaEstadoAlerta(a)).toBe("Revisada");
+    expect(Object.keys(h.fs.docs(COLLECTIONS.mandates)).length).toBe(antes);
+    // Solo se escriben la alerta y la auditoría: nada de plata.
+    const lote = h.fs.commits.at(-1)!;
+    expect(new Set(lote.map((w) => w.col))).toEqual(new Set([COLLECTIONS.alerts, COLLECTIONS.audit, COLLECTIONS.auditHeads]));
+    expect(eventosDe(UID).map((e) => [e.accion, e.motivo])).toEqual([["riesgo.alerta_pago_doble", "decision=revisada;reembolso=propuesto"]]);
+    expect(h.refresh).toHaveBeenCalled();
+
+    expect(await revisarAlertaPagoDoble({ alertId: ID(), decision: "descartada" })).toEqual({ ok: false, mensaje: "Ya revisaste esta alerta." });
+  });
+
+  it("descartarla; ajena, inexistente, de compras o con campos extra → no encontrada sin escribir", async () => {
+    await registrarAlertaPagoDoble({ ownerUid: UID, recursoId: "chg-1", monto: 18_000, origen: "payout" });
+    h.sesion = { uid: OTRO, roles: ["pyme"] };
+    expect(await revisarAlertaPagoDoble({ alertId: ID(), decision: "revisada" })).toEqual({ ok: false, mensaje: "No encontramos esa alerta." });
+    h.sesion = { uid: UID, roles: ["freelancer"] };
+    expect(await revisarAlertaPagoDoble({ alertId: idAlertaPagoDoble(UID, "otro"), decision: "revisada" })).toMatchObject({ ok: false });
+    expect(await revisarAlertaPagoDoble({ alertId: idAlertaCompra(UID, "mov-1"), decision: "revisada" })).toMatchObject({ ok: false });
+    expect(await revisarAlertaPagoDoble({ alertId: ID(), decision: "reembolsar" })).toMatchObject({ ok: false });
+    expect(await revisarAlertaPagoDoble({ alertId: ID(), decision: "revisada", estado: "descartada" })).toMatchObject({ ok: false });
+    expect(h.fs.leer(COLLECTIONS.alerts, ID())!.estado).toBe("abierta");
+
+    expect(await revisarAlertaPagoDoble({ alertId: ID(), decision: "descartada" })).toEqual({ ok: true, mensaje: "Listo, descartamos la alerta." });
+    expect(h.fs.leer(COLLECTIONS.alerts, ID())!.estado).toBe("descartada");
   });
 });
