@@ -1,0 +1,303 @@
+/*
+ * Riel de navegación lateral de la landing. Tokens del tema y nada más.
+ * Movimiento (skill de Emil Kowalski): la línea de match se mueve en pantalla
+ * con ease-in-out; las etiquetas entran con ease-out en ola corta; el progreso
+ * va ligado al scroll (CSS puro). Hover solo con puntero fino; con teclado,
+ * :focus-within muestra lo mismo.
+ */
+
+.riel {
+  --alto-item: 30px;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  position: fixed;
+  right: 20px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 20;
+  display: none;
+}
+
+/* Solo con espacio a los lados del contenido (1200 px + márgenes). */
+@media (min-width: 1360px) {
+  .riel {
+    display: flex;
+  }
+}
+
+/* Columna: flecha arriba, riel, flecha abajo; alineada a la derecha. */
+.riel {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.cuerpo {
+  position: relative;
+}
+
+.lista {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  height: var(--alto-item);
+}
+
+.enlace {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  color: var(--color-text-secondary);
+  text-decoration: none;
+  outline: none;
+}
+
+.enlace:focus-visible .marca {
+  outline: 2px solid var(--color-text-accent);
+  outline-offset: 4px;
+}
+
+/* ---- Pista vertical y progreso de lectura */
+
+.pista {
+  position: absolute;
+  right: 6px;
+  top: calc(var(--alto-item) / 2);
+  bottom: calc(var(--alto-item) / 2);
+  width: 1px;
+  background: var(--color-border);
+}
+
+@keyframes llenar {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+.progreso {
+  position: absolute;
+  inset: 0;
+  background: var(--color-text-accent);
+  opacity: 0.45;
+  transform-origin: top;
+  transform: scaleY(0);
+}
+
+@supports (animation-timeline: scroll()) {
+  .progreso {
+    transform: none;
+    animation: llenar linear both;
+    animation-timeline: scroll(root);
+  }
+}
+
+/* ---- Marcas: una por sección */
+
+.marca {
+  position: relative;
+  width: 14px;
+  height: 2px;
+  flex-shrink: 0;
+  background: var(--color-border-emphasized);
+  transform: scaleX(0.6);
+  transform-origin: right center;
+  transition:
+    transform 220ms var(--ease-out),
+    background-color 200ms ease;
+}
+
+.enlace[aria-current="true"] .marca {
+  background: transparent;
+}
+
+/* ---- Línea de match: se desliza a la sección activa */
+
+.match {
+  position: absolute;
+  right: 0;
+  top: calc(var(--alto-item) / 2 - 1.5px);
+  width: 22px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--color-text-accent);
+  transform: translateY(calc(var(--indice, 0) * var(--alto-item)));
+  transition: transform 420ms var(--ease-in-out);
+  pointer-events: none;
+}
+
+/* ---- Número y etiqueta */
+
+.numero {
+  font-family: var(--font-family-code);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+  opacity: 0;
+  transform: translateX(4px);
+  transition:
+    opacity 180ms ease,
+    transform 220ms var(--ease-out);
+}
+
+.enlace[aria-current="true"] .numero {
+  opacity: 1;
+  transform: none;
+  color: var(--color-text-accent);
+  font-weight: 600;
+}
+
+.etiqueta {
+  font-family: var(--font-family-code);
+  font-size: 12px;
+  white-space: nowrap;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--color-background-card);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-primary);
+  opacity: 0;
+  transform: translateX(8px);
+  pointer-events: none;
+  transition:
+    opacity 160ms ease,
+    transform 240ms var(--ease-out);
+}
+
+.enlace[aria-current="true"] .etiqueta {
+  border-color: var(--color-text-accent);
+}
+
+/* Al pasar por el riel (o con foco dentro), aparecen los nombres en ola corta. */
+@media (hover: hover) and (pointer: fine) {
+  .riel:hover .etiqueta {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+
+  .riel:hover .numero {
+    opacity: 1;
+    transform: none;
+  }
+
+  .enlace:hover .marca {
+    transform: scaleX(1);
+    background: var(--color-text-primary);
+  }
+
+  .enlace:hover .etiqueta {
+    color: var(--color-text-accent);
+  }
+}
+
+.riel:focus-within .etiqueta,
+.riel:focus-within .numero {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.item:nth-child(2) .etiqueta {
+  transition-delay: 15ms;
+}
+
+.item:nth-child(3) .etiqueta {
+  transition-delay: 30ms;
+}
+
+.item:nth-child(4) .etiqueta {
+  transition-delay: 42ms;
+}
+
+.item:nth-child(5) .etiqueta {
+  transition-delay: 54ms;
+}
+
+.item:nth-child(6) .etiqueta {
+  transition-delay: 64ms;
+}
+
+.item:nth-child(7) .etiqueta {
+  transition-delay: 72ms;
+}
+
+.item:nth-child(8) .etiqueta {
+  transition-delay: 80ms;
+}
+
+.item:nth-child(9) .etiqueta {
+  transition-delay: 86ms;
+}
+
+/* Al salir, todo se va junto y rápido (sin ola de salida). */
+.riel:not(:hover):not(:focus-within) .etiqueta {
+  transition-delay: 0ms;
+  transition-duration: 120ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .match,
+  .marca,
+  .numero,
+  .etiqueta {
+    transition: none;
+  }
+}
+
+/* ---- Flechas: sección anterior y siguiente */
+
+.flecha {
+  appearance: none;
+  width: 30px;
+  height: 30px;
+  margin-right: -8px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-background-card);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  transition:
+    transform 160ms var(--ease-out),
+    border-color 200ms ease,
+    color 200ms ease,
+    opacity 200ms ease;
+}
+
+.flecha:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.flecha:focus-visible {
+  outline: 2px solid var(--color-text-accent);
+  outline-offset: 3px;
+}
+
+.flecha:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .flecha:hover:not(:disabled) {
+    border-color: var(--color-text-accent);
+    color: var(--color-text-accent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flecha {
+    transition: none;
+  }
+
+  .flecha:active:not(:disabled) {
+    transform: none;
+  }
+}

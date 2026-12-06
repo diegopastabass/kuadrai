@@ -1,0 +1,581 @@
+/*
+ * Landing pública (carril D). Excepción acotada a "sin CSS propio" de Astryx:
+ * una página de marketing necesita tipografía display fluida y movimiento que
+ * explica el producto. Reglas:
+ *  - Solo tokens del tema (var(--color-*), var(--font-family-*)) y color-scheme
+ *    para las franjas oscuras: ningún color escrito a mano.
+ *  - Movimiento según la skill de Emil Kowalski: ease-out fuerte para entradas,
+ *    ease-in-out para lo que se mueve en pantalla, solo transform y opacity,
+ *    una entrada por contenedor, desfases no uniformes y nada que bloquee.
+ *  - Con prefers-reduced-motion todo queda en su estado final (además de la
+ *    regla global de globals.css).
+ */
+
+.raiz {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+/* ------------------------------------------------------------ Tipografía */
+
+.titularHero {
+  font-size: clamp(3rem, 8vw, 7rem);
+  line-height: 0.95;
+  letter-spacing: -0.04em;
+  font-weight: 800;
+}
+
+.titularSeccion {
+  font-size: clamp(2rem, 4vw, 3.25rem);
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+  font-weight: 800;
+}
+
+.titularCierre {
+  font-size: clamp(2.5rem, 6vw, 4.75rem);
+  line-height: 1;
+  letter-spacing: -0.035em;
+  font-weight: 800;
+}
+
+/* Énfasis en JetBrains Mono itálica aqua: el mismo gesto que el "AI" del logo. */
+.enfasis {
+  font-family: var(--font-family-code);
+  font-style: italic;
+  font-weight: 500;
+  color: var(--color-text-accent);
+  letter-spacing: -0.05em;
+}
+
+.cifra {
+  font-family: var(--font-family-code);
+  font-weight: 800;
+  font-size: clamp(2.25rem, 3.5vw, 2.75rem);
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--color-text-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------ Franjas oscuras */
+
+/* Las franjas oscuras anidan <Theme mode="dark"> (banda-oscura.tsx). El tema
+   pone min-height: 100dvh a todo [data-astryx-theme] (globals.css): aquí no. */
+.marcoBanda > [data-astryx-theme] {
+  min-height: 0;
+}
+
+.banda {
+  background: var(--color-background-body);
+  color: var(--color-text-primary);
+}
+
+/* Con la página ya en oscuro, la franja se separa con el gris siguiente. */
+@media (prefers-color-scheme: dark) {
+  .banda {
+    background: var(--color-background-muted);
+  }
+}
+
+/* ------------------------------------------------------------ Entrada del hero */
+
+@keyframes subir {
+  from {
+    opacity: 0;
+    transform: translateY(var(--distancia, 12px)) scale(var(--escala, 1));
+  }
+}
+
+.entra {
+  animation: subir var(--duracion, 600ms) var(--ease-out) backwards;
+  animation-delay: var(--retraso, 0ms);
+}
+
+.entraTitular {
+  --distancia: 16px;
+}
+
+.entraBajada {
+  --distancia: 10px;
+  --retraso: 120ms;
+}
+
+.entraAcciones {
+  --distancia: 6px;
+  --retraso: 190ms;
+}
+
+.entraNota {
+  --distancia: 0px;
+  --retraso: 260ms;
+}
+
+.entraMesa {
+  --distancia: 20px;
+  --escala: 0.98;
+  --duracion: 700ms;
+  --retraso: 150ms;
+}
+
+/* Estados de la mesa: cada movimiento "se cuadra" en orden (causa → efecto),
+   con pausas que se acortan para que se lea como una ola y no como una fila. */
+@keyframes sellar {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
+.sello {
+  display: inline-flex;
+  transform-origin: right center;
+  animation: sellar 260ms var(--ease-out) backwards;
+}
+
+.sello1 {
+  animation-delay: 900ms;
+}
+
+.sello2 {
+  animation-delay: 1120ms;
+}
+
+.sello3 {
+  animation-delay: 1300ms;
+}
+
+.sello4 {
+  animation-delay: 1440ms;
+}
+
+/* Línea de cuadre: se dibuja cuando terminan los sellos. */
+@keyframes dibujarLinea {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.lineaCuadre {
+  height: 2px;
+  width: 100%;
+  background: var(--color-text-accent);
+  transform-origin: left center;
+  animation: dibujarLinea 500ms var(--ease-in-out) 1600ms backwards;
+}
+
+/* ------------------------------------------------------------ Pasos (en vista) */
+
+.paso {
+  position: relative;
+  border-top: 2px solid var(--color-border);
+}
+
+.paso::before {
+  content: "";
+  position: absolute;
+  inset: -2px 0 auto 0;
+  height: 2px;
+  background: var(--color-text-accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 600ms var(--ease-in-out);
+  transition-delay: var(--retraso, 0ms);
+}
+
+[data-visible="true"] .paso::before {
+  transform: scaleX(1);
+}
+
+/* ------------------------------------------------------------ Íconos dibujados */
+
+.trazo {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 450ms var(--ease-out);
+  transition-delay: var(--retraso, 0ms);
+}
+
+.barra {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  transform: scaleY(0);
+  transition: transform 400ms var(--ease-out);
+  transition-delay: var(--retraso, 0ms);
+}
+
+[data-visible="true"] .trazo {
+  stroke-dashoffset: 0;
+}
+
+[data-visible="true"] .barra {
+  transform: scaleY(1);
+}
+
+/* ------------------------------------------------------------ Marquesina */
+
+.marquesinaMarco {
+  overflow: hidden;
+  mask-image: linear-gradient(to right, transparent, black 8%, black 92%, transparent);
+}
+
+@keyframes desplazar {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.marquesina {
+  width: max-content;
+  animation: desplazar 40s linear infinite;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .marquesinaMarco:hover .marquesina {
+    animation-play-state: paused;
+  }
+}
+
+/* ------------------------------------------------------------ Panel "Qué ve la IA" */
+
+@keyframes aparecer {
+  from {
+    opacity: 0;
+  }
+}
+
+.panelIa {
+  animation: aparecer 180ms var(--ease-out);
+  white-space: pre-wrap;
+}
+
+/* ------------------------------------------------------------ Presión */
+
+.presionable :is(a, button) {
+  transition: transform 160ms var(--ease-out);
+}
+
+.presionable :is(a, button):active {
+  transform: scale(0.97);
+}
+
+/* ------------------------------------------------------------ Movimiento reducido */
+
+@media (prefers-reduced-motion: reduce) {
+  .entra,
+  .sello,
+  .lineaCuadre,
+  .panelIa {
+    animation: none;
+  }
+
+  .marquesina {
+    animation: none;
+  }
+
+  .paso::before,
+  .trazo,
+  .barra {
+    transition: none;
+  }
+
+  .paso::before,
+  .barra {
+    transform: none;
+  }
+
+  .trazo {
+    stroke-dashoffset: 0;
+  }
+
+  .presionable :is(a, button):active {
+    transform: none;
+  }
+}
+
+/* ------------------------------------------------------------ Retrasos de ola */
+/* Pausas que se acortan (140, 120, 100, 80 ms): se lee como ola, no como metrónomo. */
+
+.r0 {
+  --retraso: 0ms;
+}
+
+.r1 {
+  --retraso: 140ms;
+}
+
+.r2 {
+  --retraso: 260ms;
+}
+
+.r3 {
+  --retraso: 360ms;
+}
+
+.r4 {
+  --retraso: 440ms;
+}
+
+/* ------------------------------------------------------------ Colores de los íconos */
+
+.tinta {
+  stroke: var(--color-text-primary);
+  fill: none;
+}
+
+.tintaRelleno {
+  fill: var(--color-text-primary);
+}
+
+.acento {
+  stroke: var(--color-text-accent);
+  fill: none;
+}
+
+.acentoRelleno {
+  fill: var(--color-text-accent);
+}
+
+/* ------------------------------------------------------------ Hover (solo puntero fino) */
+/*
+ * La línea de match como lenguaje de hover: al pasar por una frase destacada o
+ * un enlace, una línea aqua se dibuja de izquierda a derecha y, al salir, se
+ * retira hacia la derecha (cambia el transform-origin).
+ */
+
+.enfasis {
+  position: relative;
+  display: inline-block;
+  /* La itálica mono se inclina hacia la palabra siguiente: un poco de aire. */
+  margin-inline-end: 0.12em;
+}
+
+.enfasis::after,
+.navegacion a::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0.02em;
+  height: 0.08em;
+  min-height: 2px;
+  background: var(--color-text-accent);
+  transform: scaleX(0);
+  transform-origin: right center;
+  transition: transform 260ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+  pointer-events: none;
+}
+
+.navegacion a {
+  position: relative;
+}
+
+.navegacion a::after {
+  bottom: -4px;
+  height: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .enfasis:hover::after,
+  :is(.titularHero, .titularSeccion, .titularCierre):hover .enfasis::after,
+  .navegacion a:hover::after {
+    transform: scaleX(1);
+    transform-origin: left center;
+  }
+
+  /* Hoy vs. con kuadrAI: al pasar por la fila, lo de "hoy" se tacha. */
+  .filaComparacion:hover .tachable {
+    text-decoration-color: var(--color-text-secondary);
+  }
+
+  .filaComparacion:hover .resuelto {
+    transform: translateX(4px);
+  }
+
+  /* Tarjetas de solución: el ícono se vuelve a dibujar en cada hover. */
+  .tarjetaSolucion:hover .trazo {
+    animation: redibujar 450ms var(--ease-out) backwards;
+  }
+
+  .tarjetaSolucion:hover .barra {
+    animation: crecer 400ms var(--ease-out) backwards;
+  }
+
+  /* Artículos: la tarjeta sube apenas y la flecha empuja hacia la fuente. */
+  .tarjetaArticulo:hover {
+    transform: translateY(-3px);
+    border-color: var(--color-border-emphasized);
+  }
+
+  .tarjetaArticulo:hover .flecha {
+    transform: translateX(4px);
+  }
+
+  .tarjetaArticulo:hover .tituloArticulo {
+    text-decoration-color: var(--color-text-accent);
+  }
+}
+
+@keyframes redibujar {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+@keyframes crecer {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+.tachable {
+  text-decoration: line-through;
+  text-decoration-color: transparent;
+  text-decoration-thickness: 2px;
+  transition: text-decoration-color 200ms ease;
+}
+
+.resuelto {
+  transition: transform 220ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.tarjetaArticulo {
+  height: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-container, 12px);
+  background: var(--color-background-card);
+  transition:
+    transform 220ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+    border-color 200ms ease;
+}
+
+.tituloArticulo {
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+  transition: text-decoration-color 200ms ease;
+}
+
+.flecha {
+  display: inline-block;
+  transition: transform 220ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .enfasis::after,
+  .navegacion a::after,
+  .resuelto,
+  .tarjetaArticulo,
+  .flecha {
+    transition: none;
+  }
+
+  .tarjetaSolucion:hover .trazo,
+  .tarjetaSolucion:hover .barra {
+    animation: none;
+  }
+
+  .tarjetaArticulo:hover,
+  .tarjetaArticulo:hover .flecha,
+  .filaComparacion:hover .resuelto {
+    transform: none;
+  }
+}
+
+/* ------------------------------------------------------------ Mesa de cuadre en vivo */
+
+/* Ventana de 4 filas de alto fijo: la quinta fila queda abajo, oculta, mientras sale. */
+.ventanaMesa {
+  height: calc(76px * 4);
+  overflow: hidden;
+}
+
+.filaMesa {
+  height: 76px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+/* Punto "en vivo": pulso de opacidad constante y suave (decoración). */
+@keyframes latido {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.enVivo {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--color-text-accent);
+  animation: latido 2s ease-in-out infinite;
+}
+
+/* La línea de cuadre se vuelve a dibujar cuando un movimiento queda cuadrado. */
+.lineaRedibujo {
+  height: 2px;
+  width: 100%;
+  background: var(--color-text-accent);
+  transform-origin: left center;
+  animation: dibujarLinea 500ms var(--ease-in-out) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .enVivo,
+  .lineaRedibujo {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------ Tarjetas de artículo (botón) */
+
+.tarjetaArticulo {
+  appearance: none;
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.tarjetaArticulo:focus-visible {
+  outline: 3px solid var(--color-text-accent);
+  outline-offset: 3px;
+}
+
+/* ------------------------------------------------------------ Revelado al hacer scroll */
+/*
+ * Animación ligada al scroll (CSS puro, sin JavaScript): cada bloque sube 24 px
+ * y aparece mientras entra en pantalla. Fill "backwards": antes del rango queda
+ * oculto; después, la animación se libera y los hovers vuelven a mandar sobre
+ * transform. Donde no hay soporte (o con movimiento reducido), todo se ve fijo.
+ * Los rangos desfasados (revelar2, revelar3) hacen que una fila entre como ola.
+ */
+
+@keyframes revelar {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .revelar,
+    .revelar2,
+    .revelar3 {
+      animation: revelar var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) backwards;
+      animation-timeline: view();
+      animation-range: entry 0% cover 22%;
+    }
+
+    .revelar2 {
+      animation-range: entry 12% cover 30%;
+    }
+
+    .revelar3 {
+      animation-range: entry 22% cover 38%;
+    }
+  }
+}

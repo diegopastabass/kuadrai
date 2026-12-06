@@ -1,0 +1,111 @@
+/*
+ * Movimiento del logo (skill de Emil Kowalski): ease-out fuerte para la entrada,
+ * ease-in-out para la línea que se dibuja, solo transform/opacity, hover solo
+ * con puntero fino y nada con prefers-reduced-motion.
+ */
+
+.logo {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  display: block;
+  overflow: visible;
+}
+
+.tinta {
+  fill: var(--color-text-primary);
+}
+
+.acento {
+  fill: var(--color-text-accent);
+}
+
+.corcheteIzq,
+.corcheteDer,
+.match {
+  transform-box: fill-box;
+  transition: transform 220ms var(--ease-out);
+}
+
+.match {
+  transform-origin: center;
+}
+
+/* ---- Entrada (una vez por carga) */
+
+@keyframes llegaIzq {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+
+@keyframes llegaDer {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+
+@keyframes dibujaMatch {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes asomaMarca {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.conEntrada .corcheteIzq {
+  animation: llegaIzq 520ms var(--ease-out) backwards;
+}
+
+.conEntrada .corcheteDer {
+  animation: llegaDer 520ms var(--ease-out) 40ms backwards;
+}
+
+.conEntrada .match {
+  animation: dibujaMatch 420ms var(--ease-in-out) 340ms backwards;
+}
+
+.conEntrada .marca {
+  animation: asomaMarca 480ms var(--ease-out) 160ms backwards;
+}
+
+/* ---- Hover: los corchetes se cierran sobre la línea de match */
+
+@media (hover: hover) and (pointer: fine) {
+  a:hover .logo .corcheteIzq,
+  .logo:hover .corcheteIzq {
+    transform: translateX(4px);
+  }
+
+  a:hover .logo .corcheteDer,
+  .logo:hover .corcheteDer {
+    transform: translateX(-4px);
+  }
+
+  a:hover .logo .match,
+  .logo:hover .match {
+    transform: scaleX(1.12);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conEntrada .corcheteIzq,
+  .conEntrada .corcheteDer,
+  .conEntrada .match,
+  .conEntrada .marca {
+    animation: none;
+  }
+
+  .corcheteIzq,
+  .corcheteDer,
+  .match {
+    transition: none;
+    transform: none !important;
+  }
+}
