@@ -372,3 +372,25 @@ describe("glosa", () => {
     expect(extraerNombreOrigen("TEF DE 12")).toBeUndefined();
   });
 });
+
+// ---------------------------------------------------------------- Archivos de demo (harness/fixtures)
+
+describe("archivos de demo", () => {
+  const fixture = async (ruta: string) => new Uint8Array(await (await import("node:fs/promises")).readFile(new URL(`../../../../harness/fixtures/${ruta}`, import.meta.url)));
+
+  it("la cartola de Banco de Chile trae el abono de la prefactura del hotel y una fila maliciosa", async () => {
+    const r = leer(await fixture("cartolas/cartola-banco-chile-demo.csv"));
+    expect(r.formato).toBe("Banco de Chile · cartola emitida");
+    expect(r.errores).toEqual([{ fila: 5, codigo: "celda_peligrosa" }]);
+    expect(r.movimientos).toHaveLength(5);
+    expect(r.movimientos[0]).toMatchObject({ fecha: "2026-12-03", monto: 297_500, glosa: "ABONO PAYKU REF KUA-HPV7QM" });
+    expect(r.advertencias).toEqual([]);
+  });
+
+  it("la cartola XLSX se lee y se traslapa con la de Banco de Chile", async () => {
+    const r = leer(await fixture("cartolas/cartola-generica-demo.xlsx"));
+    expect(r.formato).toBe("Planilla Excel genérica");
+    expect(r.movimientos.map((m) => m.monto)).toEqual([297_500, -3_990, -28_450]);
+    expect(r.advertencias).toEqual([]);
+  });
+});
