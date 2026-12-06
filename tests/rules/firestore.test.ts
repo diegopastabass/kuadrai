@@ -81,8 +81,11 @@ describe("subcolecciones y escrituras de infraestructura", () => {
 });
 
 describe("solo servidor y deny-by-default", () => {
-  it("confirmations está cerrada incluso para el dueño", async () => {
-    for (const c of SERVER_ONLY_COLLECTIONS) await assertFails(getDoc(doc(env.authenticatedContext("ana").firestore(), `${c}/d1`)));
+  it.each(SERVER_ONLY_COLLECTIONS.map((c) => [c]))("%s está cerrada incluso para el dueño (leer, listar y escribir)", async (c) => {
+    const db = env.authenticatedContext("ana").firestore();
+    await assertFails(getDoc(doc(db, `${c}/d1`)));
+    await assertFails(getDocs(query(collection(db, c), where("ownerUid", "==", "ana"))));
+    await assertFails(setDoc(doc(db, `${c}/ana_x`), { ownerUid: "ana" }));
   });
   it("colecciones no declaradas están cerradas", async () => {
     await assertFails(getDoc(doc(env.authenticatedContext("ana").firestore(), "secretos/d1")));
