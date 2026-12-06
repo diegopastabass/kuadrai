@@ -620,6 +620,18 @@ body.editing [contenteditable="true"] { outline: 1px dashed rgba(142,192,124,.6)
     </div>
   </section>
 
+  <!-- =========================================================
+       12 · DEMO en video (grabada con tests/e2e/grabar-demo.mjs)
+       ========================================================= -->
+  <section class="slide ledger" data-sec="Demo" aria-label="Demo en video">
+    <div class="content" style="display:flex;flex-direction:column;align-items:center;gap:28px;padding-top:0">
+      <h2 class="title r" style="margin:0">La demo, <span class="ac">en menos de 3 minutos.</span></h2>
+      <video class="r" style="--d:.2s;width:1248px;height:702px;border-radius:16px;background:#000" controls preload="metadata" src="docs/evidence/video-demo/kuadrai-demo.webm">
+        <track kind="subtitles" srclang="es" label="Español" src="docs/evidence/video-demo/kuadrai-demo.vtt">
+      </video>
+    </div>
+  </section>
+
 </main>
 </div>
 
@@ -707,6 +719,7 @@ class SlidePresentation {
   setupNav() {
     document.addEventListener('keydown', e => {
       if (document.body.classList.contains('editing')) return;
+      if (e.target instanceof HTMLVideoElement) return;
       if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); this.next(); }
       else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); this.prev(); }
       else if (e.key === 'Home') this.show(0);
@@ -714,7 +727,7 @@ class SlidePresentation {
       else if (e.key === 'f' || e.key === 'F') this.fullscreen();
     });
     addEventListener('wheel', e => {
-      if (this.lock || Math.abs(e.deltaY) < 30) return;
+      if (this.lock || Math.abs(e.deltaY) < 30 || e.target instanceof HTMLVideoElement) return;
       this.lock = true; setTimeout(() => this.lock = false, 800);
       e.deltaY > 0 ? this.next() : this.prev();
     }, { passive: true });
@@ -743,7 +756,7 @@ class SlidePresentation {
       const on = k === i;
       s.classList.toggle('active', on);
       s.setAttribute('aria-hidden', on ? 'false' : 'true');
-      if (!on) s.classList.remove('visible');
+      if (!on) { s.classList.remove('visible'); s.querySelectorAll('video').forEach(v => v.pause()); }
     });
     const s = this.slides[i];
     // Doble frame para que las transiciones se repitan en cada visita
