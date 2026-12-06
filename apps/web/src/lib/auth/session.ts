@@ -8,6 +8,7 @@ import "server-only";
  * traducen a "sin sesión".
  */
 import { cache } from "react";
+import { io } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { Rol } from "@kuadrai/shared";
@@ -70,6 +71,9 @@ export async function crearCookieSesion(idToken: string): Promise<string | null>
 export const verificarSesion = cache(async (): Promise<Sesion | null> => {
   const valor = (await cookies()).get(COOKIE_SESION)?.value;
   if (!valor) return null;
+  // firebase-admin lee la hora (Date.now) al verificar la expiración: con
+  // cacheComponents eso debe ocurrir en tiempo de petición, nunca en el prerender.
+  await io();
   const auth = authAdmin();
   try {
     const claims = await auth.verifySessionCookie(valor, true);
