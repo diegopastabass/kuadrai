@@ -39,6 +39,7 @@
 | 2026-12-06 | Tests | a6a8383 | Firestore en memoria (transacciones, auditoría real), alias `@/`, cobertura v8 | 7 tests del doble |
 | 2026-12-06 | Ronda 2 | 3673a5b…633ffd5 | Contratos (alertas, retención interna, razón social, mandato `suspendido`); T-05 `io()` en sesión; T-08/09 consentimiento SII + revocar/borrar; T-40e `un_uso` en transacción; T-10 backoff y tope; tests de servidor; wallet investigada | auditor OK (2 medias corregidas), `pnpm verify` verde: 772 unit + 118 reglas |
 | 2026-12-06 | T-41 | e673fee | Razón social por RUT solo con datos propios + validación (módulo 11, confianza, avisos), confirmación con RUT sellado; `/boletas/nueva` | auditor OK, 61 tests, E2E en navegador con seed |
+| 2026-12-06 00:27 | Marca | (este) | Logos animados (concepto 2 "match" y 3 "sellado", claro/oscuro/auto) en `brand/anim/`, documentados en `brand/README.md` y la skill `marca-kuadrai` | Revisado en navegador |
 
 ## Estado de la Fase 0
 

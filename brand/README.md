@@ -19,7 +19,17 @@ Wordmark: **"kuadr"** en Bricolage Grotesque ExtraBold y **"AI"** en JetBrains M
 ```
 logos/concept-<n>-<nombre>/<layout>/kuadrai-logo-concept<n>-<layout>-<variante>.svg
 png/   exportaciones a 512 px y favicons de 16, 32, 180 y 512 px
+anim/  logos horizontales animados (SVG + CSS, sin JavaScript)
 ```
+
+### Animaciones (`anim/`)
+
+| Archivo | Concepto | Qué pasa | Duración |
+|---|---|---|---|
+| `kuadrai-anim-2-match*.svg` | 2 · Conexión | La k se dibuja, su brazo traza la línea de conciliación hasta el nodo aqua y sube el nombre | ~1,7 s |
+| `kuadrai-anim-3-sellado*.svg` | 3 · Sello | Se dibuja el cuadro, el check lo cruza, el símbolo da un golpe de timbre y aparece el nombre | ~1,7 s |
+
+Variantes: sin sufijo (cambia sola con `prefers-color-scheme`), `-light` (fija para fondo claro) y `-dark` (fija para fondo oscuro). Todas respetan `prefers-reduced-motion` (se muestran quietas) y se reproducen una vez al cargar.
 
 - **Layouts**: `horizontal` (encabezados, navbar), `vertical` (perfiles sociales, splash), `square` (tile con fondo para favicon e ícono de app), `icon` (solo el símbolo), `text` (solo el wordmark).
 - **Variantes**: `full-color` (sobre fondo claro), `reversed` (sobre fondo oscuro), `monochrome-dark` (todo en `#3C3836`) y `monochrome-light` (todo en `#EBDBB2`, para fotos o fondos oscuros).

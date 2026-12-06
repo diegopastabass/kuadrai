@@ -58,6 +58,20 @@ No hacer: estirar, rotar, recolorear fuera de la paleta, sombras, degradados, co
 
 Al escribir el nombre en texto corrido: **kuadrAI** (k minúscula, AI mayúscula). Tagline: *"Tu plata, cuadrada al toque."*
 
+## Logo animado
+
+En `brand/anim/` hay dos logos horizontales animados con CSS dentro del SVG (sin JavaScript), de ~1,7 s, que se reproducen una vez:
+
+| Archivo | Úsalo en |
+|---|---|
+| `kuadrai-anim-2-match.svg` (concepto 2 "Conexión": la línea de conciliación llega al nodo) | Splash, login, carga inicial, momentos del agente IA |
+| `kuadrai-anim-3-sellado.svg` (concepto 3 "Sello": el check sella el cuadro) | Confirmación de "✓ Cuadrado", fin de un flujo, pantalla de éxito móvil |
+
+- La versión sin sufijo cambia sola con el tema; `-light` y `-dark` quedan fijas. Cópialo a `public/` como el resto de los logos y úsalo con `<img src>` y `alt="kuadrAI"`.
+- Ya respeta `prefers-reduced-motion`: no le agregues animaciones encima.
+- Úsalo una vez por pantalla y no en bucle. En la navbar va el logo estático del concepto 1.
+- Para repetirla (p. ej. al conciliar), vuelve a montar el elemento; no edites los tiempos del SVG.
+
 ## Regenerar logos
 
 `brand/build.py` regenera los 60 SVG (requiere fontTools y las fuentes; ajusta la ruta `FONTS`). Si cambia la paleta, cambia `build.py` **y** `tokens.css` juntos, y actualiza esta skill.
