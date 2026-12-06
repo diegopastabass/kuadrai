@@ -6,3 +6,7 @@ ff7d6e9d5f4e6adaf3b772e069da4a107ec24c4f:apps/web/src/app/api/session/route.test
 
 # Valor ficticio para stubEnv en el test de acciones de cobros.
 132a60dddc73fa369737e2085fd619166262d83a:apps/web/src/lib/data/cobros/acciones.test.ts:generic-api-key:324
+
+# JWS ficticio literal en el test del buscador de datos sensibles (T-48); desde T-52 se arma en tiempo de ejecución.
+a8125768bb08e810611a66d90acc0a64533fa114:apps/web/src/test/datos-sensibles.test.ts:jwt:22
+a8125768bb08e810611a66d90acc0a64533fa114:apps/web/src/test/datos-sensibles.test.ts:generic-api-key:22

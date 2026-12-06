@@ -7,6 +7,10 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { buscarDatosSensibles, llamadasDeConsola } from "./datos-sensibles";
 
+/** JWS ficticio armado en tiempo de ejecución (un literal lo marca gitleaks). */
+const b64 = (o: unknown) => Buffer.from(typeof o === "string" ? o : JSON.stringify(o)).toString("base64url");
+const jwsFicticio = () => `${b64({ alg: "HS256" })}.${b64({ uid: "u-rodrigo" })}.${b64("signatura-de-test")}`;
+
 const tipos = (v: unknown[], o?: Parameters<typeof buscarDatosSensibles>[1]) => buscarDatosSensibles(v, o).map((x) => x.tipo);
 
 describe("buscarDatosSensibles", () => {
@@ -19,7 +23,7 @@ describe("buscarDatosSensibles", () => {
     ["celular con +56", "llámame al +56 9 1234 5678", "telefono"],
     ["celular E.164 sin +", "desde=56912345678", "telefono"],
     ["celular de 9 dígitos", "912345678", "telefono"],
-    ["JWS de la wallet", "firma eyJhbGciOiJIUzI1NiJ9.eyJ1aWQiOiJ1LXJvZHJpZ28ifQ.c2lnbmF0dXJhLWRlLXRlc3Q", "jws"],
+    ["JWS de la wallet", `firma ${jwsFicticio()}`, "jws"],
     ["firma de webhook", `x-hub-signature-256: sha256=${"ab".repeat(32)}`, "firma_webhook"],
     ["Bearer", "Authorization: Bearer tkpu-test-ficticio", "bearer"],
     ["Error con datos en el mensaje", new Error("cuenta de 15.432.987-0"), "rut"],
