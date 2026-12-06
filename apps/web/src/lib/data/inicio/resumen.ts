@@ -8,8 +8,12 @@
  * Cada fuente puede venir `null` si su lectura falló: entonces su cifra se
  * muestra "sin dato" y no genera tareas. Nunca se convierte un error en un
  * cero, ni en "no tienes cuenta" (falla cerrado hacia no afirmar).
+ *
+ * T-59: las fuentes vienen de lecturas livianas (`./lecturas`): conteos donde
+ * basta un número y listas con tope. Si una lista llegó a su tope, la cifra
+ * sale marcada `parcial` y los textos dicen "al menos" / "N+".
  */
-import { clp, formatearClp, tasaRetencionBp, type Alert, type Charge, type Obligation, type PreparedPayment, type Reconciliation, type ServiceEntry } from "@kuadrai/shared";
+import { clp, formatearClp, tasaRetencionBp, type Charge, type Obligation, type Reconciliation } from "@kuadrai/shared";
 import { diasHasta, formatearFecha } from "@/lib/data/documentos/vencimientos";
 
 /** Ventana en que una obligación tributaria pendiente aparece en "Para hoy". */
@@ -21,23 +25,38 @@ const ESTADOS_POR_COBRAR: ReadonlySet<Charge["estado"]> = new Set(["enviado", "p
 
 export interface EntradaInicio {
   hoy: string;
+  /** Cobros abiertos (enviados, pendientes y borradores), más recientes primero. */
   cobros: ReadonlyArray<{ id: string; asunto: string; monto: number; estado: Charge["estado"] }> | null;
-  ventas: ReadonlyArray<{ estado: Charge["estado"] }> | null;
-  conciliaciones: ReadonlyArray<{
-    conciliacion: Pick<Reconciliation, "estado" | "confianza" | "objetivos" | "movementIds" | "actualizadoEn">;
-    movimientos: ReadonlyArray<{ fecha: string }>;
-  }> | null;
+  /** La lectura de cobros llegó a su tope: cantidades y montos son un mínimo. */
+  cobrosParcial?: boolean;
+  /** Ventas por chat: cuántas hay y cuántas esperan pago (enviadas o pendientes). */
+  ventas: { total: number; porPagar: number } | null;
+  conciliaciones: {
+    /** Confirmadas. Solo las candidatas a "Lo último cuadrado" traen `movimientos`. */
+    confirmadas: ReadonlyArray<{
+      conciliacion: Pick<Reconciliation, "confianza" | "objetivos" | "movementIds" | "actualizadoEn">;
+      movimientos: ReadonlyArray<{ fecha: string }>;
+    }>;
+    /** Propuestas por confirmar o rechazar. */
+    porRevisar: number;
+    /** La lectura de confirmadas llegó a su tope: la suma es un mínimo. */
+    parcial?: boolean;
+    /** Asunto de los cobros que aparecen en "Lo último cuadrado". */
+    asuntos?: ReadonlyArray<{ id: string; asunto: string }>;
+  } | null;
   /** `saldoConfiable: false` = la lectura de cobros del fiado llegó a su tope: no se afirma una cifra. */
   libretas: ReadonlyArray<{ clienteNombre: string; tope?: number; saldo: { saldo: number }; saldoConfiable?: boolean }> | null;
   obligaciones: ReadonlyArray<Pick<Obligation, "tipo" | "descripcion" | "vencimiento" | "monto" | "estado">> | null;
   tieneCuentaCobro: boolean | null;
-  alertas: ReadonlyArray<Pick<Alert, "estado"> & { retencion: { activa: boolean } }> | null;
+  /** Alertas por responder (`abierta`) y alertas con retención interna activa. */
+  alertas: { abiertas: number; retenciones: number } | null;
   /**
-   * Pagos tal como los entrega `listarPagosPreparados`, que vuelve a evaluarlos al
-   * leer: `aviso` = hoy no se puede pagar (retención, alerta, mandato, cobro o boleta).
+   * Pagos preparados guardados como `listo`. NO se re-evalúan (mandato, cobro,
+   * boleta): eso lo hace /pagos. Por eso Inicio dice "preparados", no "listos para aprobar".
    */
-  pagos: ReadonlyArray<{ estado: PreparedPayment["estado"]; aviso?: string; urlPago?: string; puedePagarConWallet?: true }> | null;
-  registrosHonorarios: ReadonlyArray<Pick<ServiceEntry, "estado">> | null;
+  pagos: { preparados: number } | null;
+  /** Registros de servicio: sin enviar (`registrado`) y esperando confirmación (`enviado`). */
+  honorarios: { porEnviar: number; porConfirmar: number } | null;
   /** Consentimientos de finanzas abiertas con su estado visible (vigencia ya aplicada). */
   permisosFinanzas: ReadonlyArray<{ estadoVisible: string }> | null;
 }
@@ -83,8 +102,10 @@ export type Seccion =
 export interface ResumenInicio {
   /** Frase bajo el saludo: "Tienes $36.000 por cobrar, un F29 en 14 días y una cuenta por registrar." */
   frase: string;
-  porCobrar: { monto: number; cantidad: number; borradores: { monto: number; cantidad: number } } | null;
-  cuadrado: { monto: number; movimientos: number; porRevisar: number } | null;
+  /** `parcial`: la lectura llegó a su tope; las cifras son un mínimo (mostrar "200+" / "aprox."). */
+  porCobrar: { monto: number; cantidad: number; borradores: { monto: number; cantidad: number }; parcial: boolean } | null;
+  /** `parcial`: la lectura de confirmadas llegó a su tope; monto y movimientos son un mínimo. */
+  cuadrado: { monto: number; movimientos: number; porRevisar: number; parcial: boolean } | null;
   fiado: { monto: number; clientes: number; principal: { nombre: string; saldo: number; tope?: number } | null } | null;
   fisco: { descripcion: string; monto: number; vencimiento: string; dias: number } | null | "sin_dato";
   tareas: Tarea[];
@@ -150,21 +171,28 @@ export function calcularResumenInicio(e: EntradaInicio): ResumenInicio {
     const abiertos = e.cobros.filter((c) => ESTADOS_POR_COBRAR.has(c.estado));
     const borradores = e.cobros.filter((c) => c.estado === "borrador");
     const suma = (l: typeof abiertos) => l.reduce((s, c) => s + c.monto, 0);
-    porCobrar = { monto: suma(abiertos), cantidad: abiertos.length, borradores: { monto: suma(borradores), cantidad: borradores.length } };
-    if (abiertos.length > 0) frase.push(`${$(porCobrar.monto)} por cobrar`);
+    porCobrar = {
+      monto: suma(abiertos),
+      cantidad: abiertos.length,
+      borradores: { monto: suma(borradores), cantidad: borradores.length },
+      parcial: e.cobrosParcial === true,
+    };
+    if (abiertos.length > 0) frase.push(`${porCobrar.parcial ? "al menos " : ""}${$(porCobrar.monto)} por cobrar`);
   }
+  const masCobros = porCobrar?.parcial ? "+" : "";
 
   // ---- Cobrado y cuadrado: conciliaciones confirmadas (movimiento de cartola ↔ cobro o documento).
   let cuadrado: ResumenInicio["cuadrado"] = null;
   const ultimos: Cuadrado[] = [];
   if (e.conciliaciones) {
-    const confirmadas = e.conciliaciones.filter((c) => c.conciliacion.estado === "confirmado");
+    const confirmadas = e.conciliaciones.confirmadas;
     cuadrado = {
       monto: confirmadas.reduce((s, c) => s + c.conciliacion.objetivos.reduce((t, o) => t + o.montoAplicado, 0), 0),
       movimientos: new Set(confirmadas.flatMap((c) => c.conciliacion.movementIds)).size,
-      porRevisar: e.conciliaciones.filter((c) => c.conciliacion.estado === "propuesto").length,
+      porRevisar: e.conciliaciones.porRevisar,
+      parcial: e.conciliaciones.parcial === true,
     };
-    const asuntos = new Map((e.cobros ?? []).map((c) => [c.id, c.asunto]));
+    const asuntos = new Map([...(e.cobros ?? []), ...(e.conciliaciones.asuntos ?? [])].map((c) => [c.id, c.asunto]));
     const conFecha = confirmadas.map((c) => ({
       c,
       fecha: c.movimientos.map((m) => m.fecha).sort().at(-1) ?? "",
@@ -200,8 +228,8 @@ export function calcularResumenInicio(e: EntradaInicio): ResumenInicio {
   // ---- Para hoy, en orden de urgencia.
   // Auditoría T-54: "por responder" es solo `abierta` (`no_reconocida` ya se
   // respondió), y la pausa de pagos se afirma solo si hay una retención activa.
-  const alertasAbiertas = e.alertas?.filter((a) => a.estado === "abierta").length ?? 0;
-  const retenciones = e.alertas?.filter((a) => a.retencion.activa).length ?? 0;
+  const alertasAbiertas = e.alertas?.abiertas ?? 0;
+  const retenciones = e.alertas?.retenciones ?? 0;
   if (alertasAbiertas > 0) {
     tareas.push({
       id: "alertas",
@@ -248,27 +276,31 @@ export function calcularResumenInicio(e: EntradaInicio): ResumenInicio {
     });
   }
 
-  // Auditoría T-54: "listo" guardado no basta; cuenta solo lo que /pagos deja pagar hoy.
-  const pagosListos = e.pagos?.filter((p) => p.estado === "listo" && !p.aviso && (p.urlPago !== undefined || p.puedePagarConWallet === true)).length ?? 0;
-  if (pagosListos > 0) {
+  // T-59: Inicio cuenta los pagos guardados como "listo" sin re-evaluarlos (eso
+  // lo hace /pagos), así que no afirma que estén listos para aprobar. Con una
+  // retención activa o una alerta abierta, /pagos no deja pagar ninguno: 0.
+  const pagosPreparados = !e.pagos || alertasAbiertas > 0 || retenciones > 0 ? 0 : e.pagos.preparados;
+  if (pagosPreparados > 0) {
     tareas.push({
       id: "pagos",
       tipo: "cobro",
       etiqueta: "Por pagar",
-      titulo: `${plural(pagosListos, "pago listo", "pagos listos")} para aprobar`,
-      detalle: "Al prepararlos se revisaron días, boleta, riesgo y mandato. Míralos antes de pagar: tú decides.",
+      titulo: plural(pagosPreparados, "pago preparado", "pagos preparados"),
+      detalle: "Revísalos en Pagos antes de pagar: ahí se vuelve a verificar todo.",
       accion: { texto: "Ver pagos", href: "/pagos", principal: false },
     });
   }
 
   if (e.cobros && porCobrar && porCobrar.cantidad > 0) {
     const asuntos = e.cobros.filter((c) => ESTADOS_POR_COBRAR.has(c.estado)).map((c) => c.asunto);
-    const nombrados = asuntos.length <= 2 ? enumerar(asuntos) : `${enumerar(asuntos.slice(0, 2))} y ${plural(asuntos.length - 2, "más", "más")}`;
+    const nombrados = asuntos.length <= 2 ? enumerar(asuntos) : `${enumerar(asuntos.slice(0, 2))} y ${porCobrar.parcial ? "al menos " : ""}${asuntos.length - 2} más`;
     tareas.push({
       id: "cobros",
       tipo: "cobro",
       etiqueta: "Por cobrar",
-      titulo: `${plural(porCobrar.cantidad, "cobro pendiente", "cobros pendientes")} por ${$(porCobrar.monto)}`,
+      titulo: porCobrar.parcial
+        ? `Al menos ${plural(porCobrar.cantidad, "cobro pendiente", "cobros pendientes")} por ${$(porCobrar.monto)} o más`
+        : `${plural(porCobrar.cantidad, "cobro pendiente", "cobros pendientes")} por ${$(porCobrar.monto)}`,
       detalle: `${nombrados}. Comparte el link o actualiza su estado.`,
       accion: { texto: "Ver cobros", href: "/cobros", principal: false },
     });
@@ -299,12 +331,14 @@ export function calcularResumenInicio(e: EntradaInicio): ResumenInicio {
 
   if (e.cobros && porCobrar && porCobrar.borradores.cantidad > 0) {
     const b = e.cobros.filter((c) => c.estado === "borrador");
-    const uno = b.length === 1 ? b[0] : undefined;
+    const uno = b.length === 1 && !porCobrar.parcial ? b[0] : undefined;
     tareas.push({
       id: "borradores",
       tipo: "suave",
       etiqueta: "Borrador",
-      titulo: uno ? `${uno.asunto}: ${$(uno.monto)} sin link de cobro` : `${b.length} borradores por ${$(porCobrar.borradores.monto)} sin link de cobro`,
+      titulo: uno
+        ? `${uno.asunto}: ${$(uno.monto)} sin link de cobro`
+        : `${porCobrar.parcial ? "Al menos " : ""}${plural(b.length, "borrador", "borradores")} por ${$(porCobrar.borradores.monto)}${porCobrar.parcial ? " o más" : ""} sin link de cobro`,
       detalle: "Termínalo para poder compartirlo con tu cliente.",
       accion: { texto: "Terminar cobro", href: "/cobros", principal: false },
     });
@@ -322,7 +356,7 @@ export function calcularResumenInicio(e: EntradaInicio): ResumenInicio {
     });
   }
 
-  const porEnviar = e.registrosHonorarios?.filter((r) => r.estado === "registrado").length ?? 0;
+  const porEnviar = e.honorarios?.porEnviar ?? 0;
   if (porEnviar > 0) {
     tareas.push({
       id: "honorarios",
@@ -338,16 +372,21 @@ export function calcularResumenInicio(e: EntradaInicio): ResumenInicio {
 
   // ---- Accesos directos: una línea de estado por sección.
   const ventas = e.ventas;
-  const enviados = e.registrosHonorarios?.filter((r) => r.estado === "enviado").length ?? 0;
+  const enviados = e.honorarios?.porConfirmar ?? 0;
   const permisos = e.permisosFinanzas?.filter((p) => p.estadoVisible === "autorizado").length ?? 0;
   const tasa = tasaRetencionBp(e.hoy);
+  const masCuadrados = cuadrado?.parcial ? "+" : "";
   const accesos: Record<Seccion, Acceso> = {
     cobros: porCobrar
-      ? { texto: porCobrar.cantidad + porCobrar.borradores.cantidad === 0 ? "Sin cobros abiertos" : `${plural(porCobrar.cantidad, "pendiente", "pendientes")} · ${plural(porCobrar.borradores.cantidad, "borrador", "borradores")}`, ojo: false }
+      ? {
+          texto:
+            porCobrar.cantidad + porCobrar.borradores.cantidad === 0
+              ? "Sin cobros abiertos"
+              : `${porCobrar.cantidad}${masCobros} ${porCobrar.cantidad === 1 && !masCobros ? "pendiente" : "pendientes"} · ${porCobrar.borradores.cantidad}${masCobros} ${porCobrar.borradores.cantidad === 1 && !masCobros ? "borrador" : "borradores"}`,
+          ojo: false,
+        }
       : SIN_DATO,
-    ventas: ventas
-      ? { texto: ventas.length === 0 ? "Sin ventas todavía" : `${plural(ventas.length, "venta", "ventas")} · ${ventas.filter((v) => ESTADOS_POR_COBRAR.has(v.estado)).length} por pagar`, ojo: false }
-      : SIN_DATO,
+    ventas: ventas ? { texto: ventas.total === 0 ? "Sin ventas todavía" : `${plural(ventas.total, "venta", "ventas")} · ${ventas.porPagar} por pagar`, ojo: false } : SIN_DATO,
     fiado: fiado ? { texto: fiado.clientes === 0 ? "Nadie te debe" : `${plural(fiado.clientes, "cliente", "clientes")} · ${$(fiado.monto)} por cobrar`, ojo: false } : SIN_DATO,
     cuentaCobro: e.tieneCuentaCobro === null ? SIN_DATO : e.tieneCuentaCobro ? { texto: "Cuenta registrada", ojo: false } : { texto: "Sin cuenta registrada", ojo: true },
     documentos:
@@ -356,13 +395,18 @@ export function calcularResumenInicio(e: EntradaInicio): ResumenInicio {
         : fisco === null
           ? { texto: "Sin vencimientos pendientes", ojo: false }
           : { texto: fisco.dias < 0 ? `Vencido el ${formatearFecha(fisco.vencimiento).slice(0, 5)}` : `Vence el ${formatearFecha(fisco.vencimiento).slice(0, 5)}`, ojo: fisco.dias < 0 },
-    honorarios: e.registrosHonorarios
-      ? { texto: enviados > 0 ? `${plural(enviados, "registro espera", "registros esperan")} confirmación` : "Nada por confirmar", ojo: false }
+    honorarios: e.honorarios
+      ?{ texto: enviados > 0 ? `${plural(enviados, "registro espera", "registros esperan")} confirmación` : "Nada por confirmar", ojo: false }
       : SIN_DATO,
     boleta: { texto: "Tú la emites, sin dar tu clave", ojo: false },
     copiloto: { texto: `Retención ${e.hoy.slice(0, 4)}: ${(tasa / 100).toLocaleString("es-CL", { minimumFractionDigits: 2 })} %`, ojo: false },
-    conciliacion: cuadrado ? { texto: `${plural(cuadrado.movimientos, "cuadrado", "cuadrados")} · ${cuadrado.porRevisar} por revisar`, ojo: cuadrado.porRevisar > 0 } : SIN_DATO,
-    pagos: e.pagos ? { texto: pagosListos > 0 ? `${plural(pagosListos, "listo", "listos")} para pagar` : "Nada por pagar", ojo: false } : SIN_DATO,
+    conciliacion: cuadrado
+      ? {
+          texto: `${cuadrado.movimientos}${masCuadrados} ${cuadrado.movimientos === 1 && !masCuadrados ? "cuadrado" : "cuadrados"} · ${cuadrado.porRevisar} por revisar`,
+          ojo: cuadrado.porRevisar > 0,
+        }
+      : SIN_DATO,
+    pagos: e.pagos ? { texto: pagosPreparados > 0 ? `${plural(pagosPreparados, "preparado", "preparados")} por revisar` : "Nada por pagar", ojo: false } : SIN_DATO,
     alertas: e.alertas
       ? { texto: alertasAbiertas > 0 ? plural(alertasAbiertas, "alerta abierta", "alertas abiertas") : retenciones > 0 ? "Retención activa" : "Sin alertas", ojo: alertasAbiertas > 0 || retenciones > 0 }
       : SIN_DATO,
@@ -377,7 +421,7 @@ export function calcularResumenInicio(e: EntradaInicio): ResumenInicio {
     fisco,
     tareas,
     ultimos,
-    sinAlertasNiPagos: e.alertas && e.pagos ? alertasAbiertas === 0 && retenciones === 0 && pagosListos === 0 : null,
+    sinAlertasNiPagos: e.alertas && e.pagos ? alertasAbiertas === 0 && retenciones === 0 && pagosPreparados === 0 : null,
     accesos,
   };
 }

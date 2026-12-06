@@ -5,7 +5,12 @@
  *
  * - `collection(c).doc(id)` con `get`, `set` (con `{ merge }`), `update`, `delete`
  * - consultas `where` (==, !=, in, not-in, <, <=, >, >=, array-contains),
- *   `orderBy`, `limit`, `select` y `get`
+ *   `orderBy`, `limit`, `select` (proyecta: `data()` trae solo esos campos) y
+ *   `get`, más `count().get()` (agregación: `data().count`)
+ * - `lecturas`: lecturas facturables aproximadas (como Firestore: una por
+ *   documento devuelto, mínimo una por consulta; `count()` cobra una por cada
+ *   1.000 entradas, mínimo una). Sirve para medir que una vista lee poco.
+ * - `fallarConsultasEn(col)`: toda lectura sobre esa colección lanza (fuente caída).
  * - `runTransaction` con `get`, `getAll`, `create`, `set`, `update` y `delete`.
  *   Exige leer antes de escribir, aplica todo al final o nada si el callback
  *   lanza, y `create` falla si el documento ya existe.
@@ -108,6 +113,21 @@ export interface Consulta {
   limit(n: number): Consulta;
   select(...campos: string[]): Consulta;
   get(): Promise<SnapConsulta>;
+  count(): { get(): Promise<{ data(): { count: number } }> };
+}
+
+/** Copia solo los campos pedidos (con rutas "a.b"), como `select` de Firestore. */
+function proyectar(d: Datos, campos: readonly string[]): Datos {
+  const out: Datos = {};
+  for (const campo of campos) {
+    const v = leerCampo(d, campo);
+    if (v === undefined) continue;
+    const partes = campo.split(".");
+    let destino = out;
+    for (const k of partes.slice(0, -1)) destino = (destino[k] ??= {}) as Datos;
+    destino[partes.at(-1)!] = clonar(v);
+  }
+  return out;
 }
 
 export interface RefColeccion extends Consulta {
@@ -122,6 +142,11 @@ export function crearFirestoreMemoria(inicial: Record<string, Record<string, Dat
   let contadorIds = 0;
   /** Si se asigna, la próxima transacción lanza este error al intentar confirmar. */
   let fallarProximoCommit: Error | null = null;
+  let lecturas = 0;
+  const colsCaidas = new Set<string>();
+  const revisarCaida = (nombre: string) => {
+    if (colsCaidas.has(nombre)) throw Object.assign(new Error(`UNAVAILABLE: ${nombre}`), { code: 14 });
+  };
 
   const col = (nombre: string) => {
     let m = colecciones.get(nombre);
@@ -164,7 +189,11 @@ export function crearFirestoreMemoria(inicial: Record<string, Record<string, Dat
       id,
       col: nombre,
       path: `${nombre}/${id}`,
-      get: async () => snapDoc(ref, col(nombre).get(id)),
+      get: async () => {
+        revisarCaida(nombre);
+        lecturas++;
+        return snapDoc(ref, col(nombre).get(id));
+      },
       set: async (datos, opciones) => aplicar([{ op: "set", col: nombre, id, datos, merge: opciones?.merge, enTransaccion: false }]),
       update: async (datos) => aplicar([{ op: "update", col: nombre, id, datos, enTransaccion: false }]),
       delete: async () => aplicar([{ op: "delete", col: nombre, id, enTransaccion: false }]),
@@ -172,7 +201,7 @@ export function crearFirestoreMemoria(inicial: Record<string, Record<string, Dat
     return ref;
   };
 
-  const ejecutar = (nombre: string, filtros: Filtro[], orden: Array<[string, "asc" | "desc"]>, limite?: number): SnapConsulta => {
+  const filtrar = (nombre: string, filtros: Filtro[], orden: Array<[string, "asc" | "desc"]>, limite?: number): Array<[string, Datos]> => {
     let filas = [...col(nombre).entries()].filter(([, d]) => filtros.every((f) => cumple(d, f)));
     if (orden.length > 0) {
       filas = filas.sort(([, a], [, b]) => {
@@ -187,21 +216,54 @@ export function crearFirestoreMemoria(inicial: Record<string, Record<string, Dat
       });
     }
     if (limite !== undefined) filas = filas.slice(0, limite);
-    const docs = filas.map(([id, d]) => snapDoc(refDoc(nombre, id), d));
+    return filas;
+  };
+
+  const ejecutar = (nombre: string, filtros: Filtro[], orden: Array<[string, "asc" | "desc"]>, limite?: number, campos?: readonly string[]): SnapConsulta => {
+    revisarCaida(nombre);
+    const filas = filtrar(nombre, filtros, orden, limite);
+    lecturas += Math.max(1, filas.length);
+    const docs = filas.map(([id, d]) => snapDoc(refDoc(nombre, id), campos ? proyectar(d, campos) : d));
     return { docs, empty: docs.length === 0, size: docs.length, forEach: (fn) => docs.forEach(fn) };
   };
 
-  const consulta = (nombre: string, filtros: Filtro[] = [], orden: Array<[string, "asc" | "desc"]> = [], limite?: number): Consulta & {
+  const consulta = (
+    nombre: string,
+    filtros: Filtro[] = [],
+    orden: Array<[string, "asc" | "desc"]> = [],
+    limite?: number,
+    campos?: readonly string[],
+  ): Consulta & {
     _ejecutar: () => SnapConsulta;
   } => ({
     tipo: "query",
-    where: (campo, op, valor) => consulta(nombre, [...filtros, { campo, op, valor }], orden, limite),
-    orderBy: (campo, dir = "asc") => consulta(nombre, filtros, [...orden, [campo, dir]], limite),
-    limit: (n) => consulta(nombre, filtros, orden, n),
-    select: () => consulta(nombre, filtros, orden, limite),
-    get: async () => ejecutar(nombre, filtros, orden, limite),
-    _ejecutar: () => ejecutar(nombre, filtros, orden, limite),
+    where: (campo, op, valor) => consulta(nombre, [...filtros, { campo, op, valor }], orden, limite, campos),
+    orderBy: (campo, dir = "asc") => consulta(nombre, filtros, [...orden, [campo, dir]], limite, campos),
+    limit: (n) => consulta(nombre, filtros, orden, n, campos),
+    select: (...c) => consulta(nombre, filtros, orden, limite, c),
+    get: async () => ejecutar(nombre, filtros, orden, limite, campos),
+    count: () => ({
+      get: async () => {
+        revisarCaida(nombre);
+        const n = filtrar(nombre, filtros, orden, limite).length;
+        lecturas += Math.max(1, Math.ceil(n / 1000));
+        return { data: () => ({ count: n }) };
+      },
+    }),
+    _ejecutar: () => ejecutar(nombre, filtros, orden, limite, campos),
   });
+
+  /** `getAll(...refs, opciones?)`: el Admin SDK acepta un objeto de opciones al final (`fieldMask`). */
+  const leerVarios = (args: ReadonlyArray<RefDoc | { fieldMask?: string[] }>): SnapDoc[] => {
+    const refs = args.filter((a): a is RefDoc => (a as RefDoc).tipo === "doc");
+    const opciones = args.find((a) => (a as RefDoc).tipo !== "doc") as { fieldMask?: string[] } | undefined;
+    for (const r of refs) revisarCaida(r.col);
+    lecturas += refs.length;
+    return refs.map((r) => {
+      const d = col(r.col).get(r.id);
+      return snapDoc(r, d && opciones?.fieldMask ? proyectar(d, opciones.fieldMask) : d);
+    });
+  };
 
   class TransaccionMemoria {
     readonly escrituras: Escritura[] = [];
@@ -210,12 +272,16 @@ export function crearFirestoreMemoria(inicial: Record<string, Record<string, Dat
     }
     async get(ref: RefDoc | Consulta): Promise<SnapDoc & SnapConsulta> {
       this.exigirLecturaPrimero();
-      if (ref.tipo === "doc") return snapDoc(ref, col(ref.col).get(ref.id)) as SnapDoc & SnapConsulta;
+      if (ref.tipo === "doc") {
+        revisarCaida(ref.col);
+        lecturas++;
+        return snapDoc(ref, col(ref.col).get(ref.id)) as SnapDoc & SnapConsulta;
+      }
       return (ref as ReturnType<typeof consulta>)._ejecutar() as SnapDoc & SnapConsulta;
     }
-    async getAll(...refs: RefDoc[]): Promise<SnapDoc[]> {
+    async getAll(...refs: Array<RefDoc | { fieldMask?: string[] }>): Promise<SnapDoc[]> {
       this.exigirLecturaPrimero();
-      return refs.map((r) => snapDoc(r, col(r.col).get(r.id)));
+      return leerVarios(refs);
     }
     create(ref: RefDoc, datos: Datos) {
       this.escrituras.push({ op: "create", col: ref.col, id: ref.id, datos: clonar(datos), enTransaccion: true });
@@ -246,8 +312,8 @@ export function crearFirestoreMemoria(inicial: Record<string, Record<string, Dat
       const [nombre, id] = ruta.split("/");
       return refDoc(nombre!, id!);
     },
-    async getAll(...refs: RefDoc[]): Promise<SnapDoc[]> {
-      return refs.map((r) => snapDoc(r, col(r.col).get(r.id)));
+    async getAll(...refs: Array<RefDoc | { fieldMask?: string[] }>): Promise<SnapDoc[]> {
+      return leerVarios(refs);
     },
     async runTransaction<T>(fn: (tx: TransaccionMemoria) => Promise<T>): Promise<T> {
       transacciones++;
@@ -284,6 +350,17 @@ export function crearFirestoreMemoria(inicial: Record<string, Record<string, Dat
     },
     get transacciones() {
       return transacciones;
+    },
+    /** Lecturas facturables acumuladas (ver cabecera). */
+    get lecturas() {
+      return lecturas;
+    },
+    reiniciarLecturas() {
+      lecturas = 0;
+    },
+    /** Desde ahora, toda lectura sobre `nombre` lanza (simula una fuente caída). */
+    fallarConsultasEn(nombre: string) {
+      colsCaidas.add(nombre);
     },
     /** La próxima `runTransaction` lanza `error` en vez de confirmar (simula contención o caída). */
     fallarProximoCommit(error: Error = new Error("ABORTED")) {

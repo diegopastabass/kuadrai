@@ -33,6 +33,49 @@ describe("firestore en memoria", () => {
     expect(mayor.docs.map((d) => d.id)).toEqual(["b"]);
   });
 
+  it("count() cuenta con filtros y respeta limit", async () => {
+    const db = h.fs.db;
+    expect((await db.collection("charges").where("ownerUid", "==", "u1").count().get()).data().count).toBe(1);
+    expect((await db.collection("charges").where("monto", "in", [10, 20]).count().get()).data().count).toBe(2);
+    expect((await db.collection("charges").limit(1).count().get()).data().count).toBe(1);
+    expect((await db.collection("charges").where("ownerUid", "==", "nadie").count().get()).data().count).toBe(0);
+  });
+
+  it("select proyecta los campos pedidos (también anidados) y getAll acepta fieldMask", async () => {
+    h.fs.sembrar("charges", "c", { ownerUid: "u1", monto: 5, origen: { tipo: "fiado", id: "l1" } });
+    const snap = await h.fs.db.collection("charges").where("monto", "==", 5).select("monto", "origen.tipo").get();
+    expect(snap.docs[0]?.data()).toEqual({ monto: 5, origen: { tipo: "fiado" } });
+    const [a, nada] = await h.fs.db.getAll(h.fs.db.collection("charges").doc("a"), h.fs.db.collection("charges").doc("zzz"), { fieldMask: ["monto"] });
+    expect(a?.data()).toEqual({ monto: 10 });
+    expect(nada?.exists).toBe(false);
+  });
+
+  it("cuenta lecturas como Firestore: una por documento, mínimo una por consulta; count una por cada 1.000", async () => {
+    const db = h.fs.db;
+    h.fs.reiniciarLecturas();
+    await db.collection("charges").get(); // 2 documentos
+    expect(h.fs.lecturas).toBe(2);
+    await db.collection("charges").where("ownerUid", "==", "nadie").get(); // vacía: 1
+    expect(h.fs.lecturas).toBe(3);
+    await db.collection("charges").count().get();
+    expect(h.fs.lecturas).toBe(4);
+    await db.getAll(db.collection("charges").doc("a"), db.collection("charges").doc("zzz"));
+    await db.collection("charges").doc("a").get();
+    expect(h.fs.lecturas).toBe(7);
+    for (let i = 0; i < 1500; i++) h.fs.sembrar("x", `d${i}`, { n: i });
+    h.fs.reiniciarLecturas();
+    expect((await db.collection("x").count().get()).data().count).toBe(1500);
+    expect(h.fs.lecturas).toBe(2);
+  });
+
+  it("fallarConsultasEn hace fallar toda lectura de esa colección", async () => {
+    h.fs.fallarConsultasEn("charges");
+    await expect(h.fs.db.collection("charges").get()).rejects.toThrow(/UNAVAILABLE/);
+    await expect(h.fs.db.collection("charges").count().get()).rejects.toThrow(/UNAVAILABLE/);
+    await expect(h.fs.db.collection("charges").doc("a").get()).rejects.toThrow(/UNAVAILABLE/);
+    await expect(h.fs.db.collection("otra").get()).resolves.toBeDefined();
+  });
+
   it("la transacción es atómica: si el callback lanza, no escribe nada", async () => {
     await expect(
       h.fs.db.runTransaction(async (tx) => {

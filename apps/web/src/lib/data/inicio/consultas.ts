@@ -1,27 +1,31 @@
 import "server-only";
 
 /**
- * Lecturas de la vista Inicio (DAL). Reusa las consultas de cada sección, que
- * ya verifican sesión y dueño, y les pasa el resultado a la lógica pura de
- * `./resumen`. Si una fuente falla, llega `null`: su cifra se muestra "sin
- * dato" y no se inventa un cero. Nunca se loguea el contenido.
+ * Lecturas de la vista Inicio (DAL). Verifica la sesión una vez y usa las
+ * lecturas livianas de `./lecturas` (conteos y listas con tope, filtradas por
+ * dueño; T-59), más dos consultas baratas de otras secciones (cuenta de cobro y
+ * permisos de finanzas abiertas). Le pasa todo a la lógica pura de `./resumen`.
+ * Si una fuente falla, llega `null`: su cifra se muestra "sin dato" y no se
+ * inventa un cero. Nunca se loguea el contenido.
  */
 import { cache } from "react";
 import { COLLECTIONS, type Rol } from "@kuadrai/shared";
 import { requerirSesion } from "@/lib/auth/session";
 import { firestoreAdmin } from "@/lib/firebase/admin";
-import { listarAlertas } from "@/lib/data/alertas/consultas";
-import { listarCobros } from "@/lib/data/cobros/repositorio";
-import { listarConciliaciones } from "@/lib/data/conciliacion/consultas";
 import { vistaCuentaCobro } from "@/lib/data/cuenta-cobro/servidor";
-import { listarObligaciones } from "@/lib/data/documentos/consultas";
 import { hoySantiago } from "@/lib/data/documentos/vencimientos";
-import { listarLibretas } from "@/lib/data/fiado/repositorio";
 import { listarConsentimientos } from "@/lib/data/finanzas-abiertas/consentimientos";
-import { listarRegistrosDelUsuario } from "@/lib/data/honorarios/consultas";
-import { listarPagosPreparados } from "@/lib/data/pagos/consultas";
-import { listarVentas } from "@/lib/data/ventas/consultas";
 import { limpiarNombreVisible } from "@/lib/data/mandatos/esquemas";
+import {
+  leerAlertasInicio,
+  leerCobrosInicio,
+  leerConciliacionesInicio,
+  leerFiadoInicio,
+  leerHonorariosInicio,
+  leerObligacionesInicio,
+  leerPagosInicio,
+  leerVentasInicio,
+} from "./lecturas";
 import { calcularResumenInicio, type ResumenInicio } from "./resumen";
 
 export const RUTA_INICIO = "/dashboard";
@@ -64,32 +68,33 @@ export async function obtenerResumenInicio(uid: string): Promise<ResumenInicio &
   const sesion = await requerirSesion(RUTA_INICIO);
   if (sesion.uid !== uid) throw new Error("No autorizado");
 
-  const [cobros, ventas, conciliaciones, libretas, obligaciones, cuenta, alertas, pagos, registros, permisos] = await Promise.all([
-    oNull(listarCobros(uid)),
-    oNull(listarVentas(uid)),
-    oNull(listarConciliaciones(uid)),
-    oNull(listarLibretas(uid)),
-    oNull(listarObligaciones(uid)),
+  const [cobros, ventas, conciliaciones, libretas, obligaciones, cuenta, alertas, pagos, honorarios, permisos] = await Promise.all([
+    oNull(leerCobrosInicio(uid)),
+    oNull(leerVentasInicio(uid)),
+    oNull(leerConciliacionesInicio(uid)),
+    oNull(leerFiadoInicio(uid)),
+    oNull(leerObligacionesInicio(uid)),
     // `undefined` = falló la lectura; `null` = no tiene cuenta activa.
     vistaCuentaCobro(uid).catch(() => undefined),
-    oNull(listarAlertas(uid)),
-    oNull(listarPagosPreparados(uid)),
-    oNull(listarRegistrosDelUsuario(uid)),
+    oNull(leerAlertasInicio(uid)),
+    oNull(leerPagosInicio(uid)),
+    oNull(leerHonorariosInicio(uid)),
     oNull(listarConsentimientos(uid)),
   ]);
 
   const hoy = hoySantiago(Date.now());
   const resumen = calcularResumenInicio({
     hoy,
-    cobros,
+    cobros: cobros?.cobros ?? null,
+    cobrosParcial: cobros?.parcial ?? false,
     ventas,
     conciliaciones,
     libretas,
     obligaciones,
     tieneCuentaCobro: cuenta === undefined ? null : cuenta !== null,
     alertas,
-    pagos: pagos?.pagos ?? null,
-    registrosHonorarios: registros,
+    pagos,
+    honorarios,
     permisosFinanzas: permisos,
   });
   return { ...resumen, hoy };
