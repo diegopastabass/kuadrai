@@ -34,7 +34,7 @@ import { detectarComprasSospechosas, severidadDe } from "../../agents/src/riesgo
 import { verificarMandato } from "../../agents/src/mandatos/verificar";
 import { derivarClaveMandato, evaluarPagoPreparado, verificarFirmaMandato } from "../../agents/src/pagos";
 import { PEPPER_TOKENS_DEMO } from "./credenciales-demo";
-import { generarSeed, ID_CONSENT_ENTENDER_CAMILA, idCuentaCobroSeed, indiceCuentaBancaria, indiceRut, indiceTelefono, TELEFONO_WHATSAPP_DEMO } from "./generar";
+import { generarSeed, ID_CONSENT_ENTENDER_CAMILA, idConciliacionSeed, idCuentaCobroSeed, indiceCuentaBancaria, indiceRut, indiceTelefono, TELEFONO_WHATSAPP_DEMO } from "./generar";
 import { esRutSintetico } from "./rut-sintetico";
 import { conteosPorColeccion, type Seed } from "./tipos";
 import { calcularRetencion, panSinteticoInvalido, pasaLuhn, tasaRetencionBp } from "./util";
@@ -213,7 +213,10 @@ describe("generarSeed", () => {
     const { seed } = await correr();
     const mov = docs(seed, COLLECTIONS.bankMovements).find((m) => m.id === "mov-rodrigo-01")!;
     expect(mov.monto).toBe(1_428_000);
-    const rec = docs(seed, COLLECTIONS.reconciliations).find((r) => r.id === "rec-rodrigo-sur-01")!;
+    const rec = docs(seed, COLLECTIONS.reconciliations).find((r) => (r.movementIds as string[]).includes("mov-rodrigo-01"))!;
+    // Id "rc-…" con la fórmula del servidor: se puede confirmar o rechazar desde /conciliacion.
+    expect(rec.id).toBe(idConciliacionSeed("seed-rodrigo", ["mov-rodrigo-01"], rec.objetivos as Array<{ tipo: string; id: string; montoAplicado: number }>));
+    expect(rec.id).toMatch(/^rc-[0-9a-f]{40}$/);
     const objetivos = rec.objetivos as Array<{ id: string; montoAplicado: number }>;
     expect(objetivos).toHaveLength(3);
     expect(objetivos.reduce((a, o) => a + o.montoAplicado, 0)).toBe(1_428_000);
@@ -221,6 +224,33 @@ describe("generarSeed", () => {
       .filter((d) => objetivos.some((o) => o.id === d.id))
       .reduce((a, d) => a + (d.total as number), 0);
     expect(totales).toBeGreaterThan(1_428_000);
+  });
+
+  it("Modo cuadre de Rodrigo: conciliaciones rc-… en todos los niveles, coherentes con el estado de sus movimientos", async () => {
+    const { seed } = await correr();
+    const recs = docs(seed, COLLECTIONS.reconciliations);
+    const movs = new Map(docs(seed, COLLECTIONS.bankMovements).map((m) => [m.id as string, m]));
+    for (const r of recs) {
+      expect(r.id).toBe(idConciliacionSeed(r.ownerUid as string, r.movementIds as string[], r.objetivos as Array<{ tipo: string; id: string; montoAplicado: number }>));
+      for (const id of r.movementIds as string[]) {
+        const m = movs.get(id)!;
+        expect(m.ownerUid).toBe(r.ownerUid);
+        expect(m.estado).toBe(r.estado === "confirmado" ? "conciliado" : r.estado === "propuesto" ? "propuesto" : "sin_conciliar");
+      }
+    }
+    const deRodrigo = recs.filter((r) => r.ownerUid === "seed-rodrigo");
+    const confianzas = deRodrigo.map((r) => r.confianza as number);
+    expect(confianzas.some((c) => c >= 95)).toBe(true);
+    expect(confianzas.some((c) => c >= 60 && c < 95)).toBe(true);
+    expect(confianzas.some((c) => c < 60)).toBe(true);
+    // Prefactura pagada en Payku sin abono todavía (lo trae el archivo de demo de harness/fixtures/cartolas).
+    const hotel = docs(seed, COLLECTIONS.charges).find((c) => c.id === "chg-rodrigo-pref-hotel")!;
+    expect(hotel).toMatchObject({ referencia: "KUA-HPV7QM", estado: "pagado", monto: 297_500, origen: { tipo: "prefactura", id: "tax-rodrigo-f1046" } });
+    // La glosa con instrucciones queda sin conciliar: es dato, no orden.
+    expect(movs.get("mov-rodrigo-10")).toMatchObject({ estado: "sin_conciliar", monto: 18_000 });
+    // Rodrigo puede subir cartola y RCV en la demo.
+    const tipos = docs(seed, COLLECTIONS.consents).filter((c) => c.ownerUid === "seed-rodrigo" && c.estado === "autorizado").map((c) => c.tipo);
+    expect(tipos).toEqual(expect.arrayContaining(["cartola_subida", "sii_archivo"]));
   });
 
   it("caso Camila: \"M. GONZALEZ\" $18.000 no calza con un único cobro", async () => {
@@ -271,7 +301,7 @@ describe("generarSeed", () => {
   it("conteos por colección del seed", async () => {
     const { seed } = await correr();
     const c = conteosPorColeccion(seed);
-    expect(c[COLLECTIONS.bankMovements]).toBe(30); // 10 de los casos base + 20 cargos con tarjeta de Paula
+    expect(c[COLLECTIONS.bankMovements]).toBe(37); // 10 de los casos base + 20 cargos con tarjeta de Paula + 7 del Modo cuadre de Rodrigo
     expect(c[COLLECTIONS.mandates]).toBe(2); // Paula (T-42) y Rodrigo → Diego (T-10c)
     expect(c[COLLECTIONS.alerts]).toBeUndefined(); // las alertas las crea el análisis, no el seed
   });
@@ -427,6 +457,6 @@ describe("Entender mi plata del seed (T-47)", () => {
     // Con plazo (no de un solo uso): vence después de hoy y no el mismo día en que se otorgó.
     expect(c.vigenteHasta > "2026-12-05").toBe(true);
     // No agrega movimientos bancarios: la cartola de la demo la entrega el mock de finanzas abiertas.
-    expect(conteosPorColeccion(seed)[COLLECTIONS.bankMovements]).toBe(30);
+    expect(conteosPorColeccion(seed)[COLLECTIONS.bankMovements]).toBe(37);
   });
 });
