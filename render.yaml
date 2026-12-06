@@ -19,8 +19,10 @@ services:
     region: ohio          # cerca de Firestore en EE. UU.
     autoDeployTrigger: "off"
     healthCheckPath: /api/salud
-    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
-    startCommand: pnpm --filter web start
+    # Render detecta pnpm por `packageManager` (no hace falta corepack). Node 22 sale de
+    # NODE_VERSION y de .node-version (sin ellos Render usa la última, hoy 26).
+    buildCommand: pnpm install --frozen-lockfile && pnpm build
+    startCommand: pnpm start
     envVars:
       # ---- Runtime de Node (Render usa 24 por defecto; el repo exige 22).
       - key: NODE_VERSION

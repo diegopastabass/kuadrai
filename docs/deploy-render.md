@@ -66,6 +66,7 @@ powershell -ExecutionPolicy Bypass -File deploy/render/generar-secretos.ps1
   - Tokens de Payku: del panel de **desarrollo** (des.payku.cl). Déjalos vacíos si quieres el mock con "Simular pago (demo)".
 - [ ] **Antes del primer deploy**: Environment → **Secret Files** → `firebase-admin.json` con el contenido del JSON del paso 2. Después borra el JSON de tu carpeta de descargas y de la papelera.
 - [ ] Revisa que **Auto-Deploy** diga *Off* (viene así de `render.yaml`).
+- [ ] Si el servicio se creó a mano (**New → Web Service**) y no desde el Blueprint, Render **no** lee `render.yaml`. En Settings fija: Build Command `pnpm install --frozen-lockfile && pnpm build`, Start Command `pnpm start`, Health Check Path `/api/salud`, Auto-Deploy *Off*; y en Environment agrega `NODE_VERSION=22` y el resto de variables "fijas" de `deploy/render/variables.plantilla`. Síntomas si falta: `Running 'yarn start'` o `Using Node.js version 26`.
 - [ ] Anota la URL real del servicio. Si no es `kuadrai.onrender.com`, corrige `KUADRAI_ORIGEN_APP`.
 
 ## 4. Conectar Firebase con la URL de Render
