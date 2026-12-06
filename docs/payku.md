@@ -1,7 +1,7 @@
 # Payku — integración PayIn de kuadrAI
 
 > Fuente: especificación OpenAPI de Payku Chile v2.1.01 (`S` = https://docs.payku.com/specs/openapi-cl-es-v1.yaml), revisada el 2026-12-05. No hay instrucciones de la organización de la hackathon en el repo; si llegan, **mandan sobre esto**.
-> Regla de producto (AGENTS.md): kuadrAI **solo crea cobros (PayIn)**. Nunca payouts, wallet, escrow ni marketplace.
+> Regla de producto (AGENTS.md): kuadrAI crea cobros (PayIn). PayOut de la wallet de la propia pyme solo en **sandbox** y con firma humana ([ADR-0008](adr/0008-payout-sandbox.md)). Nunca withdraw, escrow ni marketplace.
 
 ## 1. Ambientes y tokens
 - Producción: `https://app.payku.cl/api` · Desarrollo/sandbox: `https://des.payku.cl/api` (S, `servers`).
@@ -72,7 +72,9 @@ No verificado: firma de GET sin body (no se necesita hoy).
 ## 7. Endpoints
 **Permitidos**: `POST /api/transaction`, `GET /api/transaction/{id}`, `GET /api/transaction`, `GET /api/paymentmethods`, `GET /api/banks`.
 
-**Prohibidos en kuadrAI**: `/api/wallet/*`, `/api/payout*`, `/api/escrow`, Marketplace (`/api/maclient`, `/api/maaffiliation`, `POST /api/transaction/`), `POST /api/nullification` (solo se propone), suscripciones `/api/su*`, `/api/mall`.
+**Solo en sandbox (ADR-0008)**: `POST /api/wallet/payout`, `GET /api/payoutv3/{id}`, `GET /api/wallet`, `GET /api/wallet/list`, `GET /api/banks`.
+
+**Prohibidos en kuadrAI**: `/api/wallet/withdraw`, cualquier payout fuera del sandbox, `/api/escrow`, Marketplace (`/api/maclient`, `/api/maaffiliation`, `POST /api/transaction/`), `POST /api/nullification` (solo se propone), suscripciones `/api/su*`, `/api/mall`.
 
 ## 8. Tarjetas de prueba (sandbox)
 | Tarjeta | Número | CVV | Resultado |

@@ -177,7 +177,9 @@ describe("prepararPagos", () => {
     const evs = eventos(PYME);
     expect(evs.map((e) => [e.accion, e.resultado, e.mandateId])).toEqual([["pago.preparar", "ok", "mdt-1"]]);
     expect(evs[0]!.motivo).toBe("estado=listo;servicios=1;documento=1;riesgo=1;mandato=1;segunda=no_requerida;puntaje=0");
-    expect(JSON.stringify(evs)).not.toMatch(/Diego|Austral|216|\$/);
+    // Sin PII ni montos (se excluyen los hashes: son hex y pueden contener dígitos al azar).
+    const sinHashes = evs.map((e) => ({ ...e, hash: undefined, prevHash: undefined }));
+    expect(JSON.stringify(sinHashes)).not.toMatch(/Diego|Austral|216|\$/);
     expect(cadenaOk(PYME)).toBe(true);
     // El pago, la reserva y el evento van en la misma transacción.
     const lote = h.fs.commits.find((l) => l.some((w) => w.col === COLLECTIONS.preparedPayments))!;

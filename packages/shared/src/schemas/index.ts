@@ -7,3 +7,4 @@ export * from "./conciliacion";
 export * from "./ejes";
 export * from "./audit";
 export * from "./riesgo";
+export * from "./payout";

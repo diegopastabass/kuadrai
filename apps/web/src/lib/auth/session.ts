@@ -29,6 +29,13 @@ import {
 export interface Sesion {
   uid: string;
   roles: Rol[];
+  /** `auth_time` (segundos epoch) del último inicio de sesión real: para pedir reautenticación reciente. */
+  authTimeS?: number;
+}
+
+/** ¿La sesión se autenticó hace menos de 5 minutos? Para firmas humanas de dinero (ADR-0008). */
+export function reautenticacionReciente(sesion: Sesion, ahoraMs: number = Date.now()): boolean {
+  return loginReciente(sesion.authTimeS, ahoraMs);
 }
 
 function entornoCookie(): EntornoCookie {
@@ -77,7 +84,11 @@ export const verificarSesion = cache(async (): Promise<Sesion | null> => {
   const auth = authAdmin();
   try {
     const claims = await auth.verifySessionCookie(valor, true);
-    return { uid: claims.uid, roles: rolesDesdeClaims(claims) };
+    return {
+      uid: claims.uid,
+      roles: rolesDesdeClaims(claims),
+      ...(typeof claims.auth_time === "number" ? { authTimeS: claims.auth_time } : {}),
+    };
   } catch {
     return null;
   }

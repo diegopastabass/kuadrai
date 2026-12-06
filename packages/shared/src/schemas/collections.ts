@@ -26,6 +26,12 @@ export const COLLECTIONS = {
   charges: "charges",
   preparedPayments: "preparedPayments",
   mandates: "mandates",
+  /** Cuentas de cobro del receptor para PayOut en sandbox (ADR-0008): datos sellados, solo servidor. */
+  payoutAccounts: "payoutAccounts",
+  /** PayOut de la wallet de la pyme en sandbox (ADR-0008): solo servidor. */
+  payouts: "payouts",
+  /** Reservas e idempotencia de operaciones de dinero ({uid}_{key}): solo servidor. */
+  idempotency: "idempotency",
   // Conciliación
   bankMovements: "bankMovements",
   reconciliations: "reconciliations",
@@ -73,4 +79,11 @@ export const OWNER_READ_COLLECTIONS = [
 ] as const;
 
 /** Colecciones sin ninguna lectura desde el cliente (solo servidor). */
-export const SERVER_ONLY_COLLECTIONS = [COLLECTIONS.confirmations, COLLECTIONS.auditHeads, COLLECTIONS.rateLimits] as const;
+export const SERVER_ONLY_COLLECTIONS = [
+  COLLECTIONS.confirmations,
+  COLLECTIONS.auditHeads,
+  COLLECTIONS.rateLimits,
+  COLLECTIONS.payoutAccounts,
+  COLLECTIONS.payouts,
+  COLLECTIONS.idempotency,
+] as const;

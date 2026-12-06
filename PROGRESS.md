@@ -41,6 +41,13 @@
 | 2026-12-06 | T-41 | e673fee | Razón social por RUT solo con datos propios + validación (módulo 11, confianza, avisos), confirmación con RUT sellado; `/boletas/nueva` | auditor OK, 61 tests, E2E en navegador con seed |
 | 2026-12-06 00:27 | Marca | f0e434f | Logos animados (concepto 2 "match" y 3 "sellado", claro/oscuro/auto) en `brand/anim/`, documentados en `brand/README.md` y la skill `marca-kuadrai` | Revisado en navegador |
 | 2026-12-06 | T-42 | (este) | Compras sospechosas con retención interna: detector puro (mediana, 5×/3× con novedad, piso $300.000), mandatos `suspendido` atómicos con varias alertas, exclusiones solo por datos estructurados (nunca por glosa), seed caso Paula; cierre de W2 con E2E manual completo | auditor OK; payments-risk BLOQUEA ×2 → OK; E2E "Fui yo" reactiva el mandato |
+| 2026-12-06 | Marca | 64bb8ee | Logo animado "match" en inicio y login (sin título redundante), favicon "sellado" (cuadro 0 completo) | Revisado en navegador claro/oscuro |
+| 2026-12-06 | T-25 | e15ec4f | Copiloto: calculadora bruto↔líquido exacta por año, quién retiene, bolsa de impuestos (meta, no mueve plata), calendario PPM/F29/Renta, CSV anual anti-inyección; texto de Renta sin prometer devolución | auditor OK; domain-cl-tax BLOQUEA → OK |
+| 2026-12-06 | T-14 | e400976 | Motor de conciliación determinista; auto solo con cobro pagado ≤ $300.000 + referencia + monto; glosa como dato; aviso de tercero | auditor OK; payments-risk ALTA → OK |
+| 2026-12-06 | T-40a | e286cc0 | Venta por chat (parser determinista) y fiado con link; idempotencia y reserva en transacción antes de Payku | auditor OK; payments-risk BLOQUEA → OK |
+| 2026-12-06 | T-10c | cac06ef | Pagos preparados y mandatos JWS; una boleta respalda un cobro; revalidación antes de "Pagar en Payku"; pepper de demo rechazado en plataforma | auditor OK; payments-risk BLOQUEA → OK |
+| 2026-12-06 | T-18/19 | d3d52ca | Confirmación por link de un solo uso y cruce de boleta (sin período, proyecto, BTE, tasa por año) | auditor OK; domain-cl-tax BLOQUEA → OK; `pnpm verify` 1331 + 118 |
+| 2026-12-06 | ADR-0008 | (este) | PayOut de la wallet solo en sandbox con firma humana y datos bancarios AES-256-GCM; contratos `payoutAccounts`/`payouts`/`idempotency` (solo servidor) y `authTimeS` en la sesión | Decisión del líder |
 
 ## Estado de la Fase 0
 
@@ -109,7 +116,7 @@ Archivos compartidos (`packages/shared`, `firestore.rules`, `AGENTS.md`, `packag
 - **Allowlist**: `packages/integrations/src/open-finance/**`, `apps/web/src/app/(app)/finanzas-abiertas/**`, `apps/web/src/lib/data/finanzas-abiertas/**`.
 - **Aceptación**: tests del adapter (sin consentimiento, expirado, revocado, alcance) y de la lógica de vigencia; panel funcionando con el seed.
 
-## Oleada W3 (en curso)
+## Oleada W3 (integrada ✔: T-10c, T-14, T-18/19, T-25, T-40a)
 
 **Contratos del líder**: tool registry con efectos y allowlist y `verificarMandato` (1b37a9c); `MandateSchema` con `suspendido` y retención interna (`hayRetencionActivaEnTransaccion`, T-42); `crearCobroInterno(uid, {monto, asunto, emailPagador, origen})` en `lib/data/cobros/crear.ts` (núcleo único para crear links de Payku); rutas protegidas `/pagos`, `/mandatos`, `/conciliacion`, `/copiloto`, `/ventas`, `/fiado` y navegación. `/confirmar/*` es pública (sin cuenta). Seed: solo lo edita T-10c; el resto pide al líder.
 
@@ -151,8 +158,9 @@ Pedidos de la organización: SII más simple para el prestador de servicios, "ll
 ### T-43 Mis cuentas ✔
 - Vista simple: cuánto ganaste, cuánto te retuvieron, cuánto te deben, qué viene (F29/PPM, Operación Renta) y glosario. Aviso de que no es asesoría tributaria.
 
-### Wallet de Payku (investigada, sin implementar)
-- `docs/payku-wallet.md`. Recomendación: solo lectura con ADR que cambie la regla 1 (allowlist de GETs + conciliación) y botón "Retirar en Payku". **Pendiente**: decisión del líder y preguntar a la organización qué significa "llamada a wallet".
+### Wallet de Payku: PayOut en sandbox (ADR-0008, en curso)
+- La guía del sponsor (2026-12-05) pide PayIn y PayOut solo en sandbox. Decisión del líder: pagar con wallet (ideas 1, 2 y 4): "Pagar con wallet" en pagos preparados, cuenta de cobro que registra el receptor (AES-256-GCM, blind index, titular = emisor de la boleta) y firma humana de 5 min con reautenticación. Campos de Chile en `docs/payku-payout-cl.md` (firma `Sign` del payout por confirmar en sandbox).
+- Fichas: **T-44a** cuenta de cobro cifrada (`lib/data/cuenta-cobro/**`, `app/(app)/cuenta-cobro/**`); **T-44b** adaptador PayOut sandbox + webhook (`packages/integrations/src/payku/payout*`, `app/api/payku/payout/**`); **T-44c** "Pagar con wallet" + firma humana (después de 44a/44b).
 
 ## Decisiones y desvíos
 
@@ -183,7 +191,7 @@ Pedidos de la organización: SII más simple para el prestador de servicios, "ll
 - Revocar el consentimiento SII no es atómico en conjunto (revoca y luego borra en lotes); si falla a medias, la UI ofrece "Borrar lo importado".
 - Sin tope de escritura para auditar rechazos del SII ni para `verMisDatos` (auditoría ronda 2, baja).
 - Lo importado del SII sigue guardado cuando el consentimiento vence por fecha: definir job de retención o ADR.
-- Retención interna: nadie llama aún a `hayRetencionActivaEnTransaccion` (no existen pagos preparados ni alta de mandatos); "Fui yo" y levantar retención no piden reautenticación.
+- Retención interna: T-10c ya llama a `hayRetencionActivaEnTransaccion`; "Fui yo" y levantar retención no piden reautenticación (ya existe `reautenticacionReciente`).
 - Mis cuentas: lo retenido se imputa primero a cotizaciones previsionales (Ley 21.133); confirmar en sii.cl la imputación y exenciones de la Operación Renta 2027 y las columnas de retención del informe de BHE.
 - Seed sin consentimiento open_finance completo; alertas del seed dependen de que el análisis corra < 28 días después de cargarlo.
 - Seed: RUT en rangos 33M/99M sin garantía formal de ser ficticios; la diferencia del caso Rodrigo se modela como IVA retenido (validar con carril B).
@@ -194,3 +202,5 @@ Pedidos de la organización: SII más simple para el prestador de servicios, "ll
 - Feriados 2026–2027 desde fuente secundaria: confirmar con BCN.
 - Detector de compras sospechosas: el pago de la propia tarjeta y los traspasos propios alertan si superan el umbral (las exclusiones son solo por categoría estructurada). Con la ingesta real, guardar la procedencia de la categoría (un agregador puede derivarla de la glosa) y excluir `transferencia_propia` solo con RUT de destino del dueño. El primer flujo de agente o pago debe llamar a `hayRetencionActivaEnTransaccion`.
 - Logos animados (1,7 s) contradicen la regla de 150–250 ms de `/estilo`: documentar la excepción de marca; verificar que volver a montar el `<img>` reinicie la animación.
+- W3: `ReceiptSchema.cruce.estado` sin `revisar` (se guarda `no_calza`, seguro); conciliación suma lo aplicado con consulta de hasta 2000 (sin contador); fiado: abono en efectivo mientras se crea un link (ventana de ~10 s) puede sobrepagar; cobro pendiente confirmado a mano no pasa a `conciliado` cuando Payku lo marca pagado; token de `/confirmar` en la ruta (agregar exclusión de Cloud Logging en el deploy); rateLimits `pub-*` necesita política TTL.
+- PayOut sandbox: Payku no documenta idempotencia ni firma del webhook; la firma `Sign` del payout es inferida; saldo del sandbox desconocido.

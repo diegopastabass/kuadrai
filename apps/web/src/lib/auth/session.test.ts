@@ -130,6 +130,18 @@ describe("requerirSesion", () => {
     await expect(requerirSesion("/dashboard")).resolves.toEqual({ uid: "u1", roles: ["pyme"] });
     expect(redirect).not.toHaveBeenCalled();
   });
+
+  it("expone auth_time y reautenticacionReciente lo evalúa con 5 minutos", async () => {
+    h.cookie = "cookie-valida";
+    const ahora = Date.now();
+    h.auth.verifySessionCookie.mockResolvedValue({ uid: "u1", roles: ["pyme"], auth_time: Math.floor(ahora / 1000) - 60 });
+    const { reautenticacionReciente } = await import("./session");
+    const sesion = await requerirSesion("/pagos");
+    expect(sesion.authTimeS).toBe(Math.floor(ahora / 1000) - 60);
+    expect(reautenticacionReciente(sesion, ahora)).toBe(true);
+    expect(reautenticacionReciente(sesion, ahora + 5 * 60 * 1000)).toBe(false);
+    expect(reautenticacionReciente({ uid: "u1", roles: [] }, ahora)).toBe(false);
+  });
 });
 
 describe("crearCookieSesion", () => {

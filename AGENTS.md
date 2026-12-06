@@ -76,7 +76,7 @@ Avanza sin preguntar en todo lo reversible (código, commits con verify verde, d
 
 ## Reglas de dinero (no negociables)
 
-1. **kuadrAI no toca la plata**: no ejecuta transferencias, no custodia fondos, no inicia pagos por cuenta de nadie (Ley Fintec, registro PSIP en la CMF). No existen tools `pagar`, `transferir` ni `ejecutar_pago`, ni payouts/wallet/escrow/marketplace de Payku. Anulaciones y reembolsos: solo se **proponen**.
+1. **kuadrAI no toca la plata**: no custodia fondos ni paga por cuenta de nadie sin su firma (Ley Fintec, registro PSIP en la CMF). No existen tools `pagar`, `transferir` ni `ejecutar_pago` para agentes ni para el LLM, ni withdraw/escrow/marketplace de Payku. **Única excepción: PayOut de la wallet de la propia pyme en el sandbox de Payku, con firma humana, reautenticación y datos bancarios cifrados, según [ADR-0008](docs/adr/0008-payout-sandbox.md).** Anulaciones y reembolsos: solo se **proponen**.
 2. Cobros = **PayIn de Payku** (`POST /api/transaction`). La pyme paga el link del freelancer desde su banco/tarjeta. Ver `docs/payku.md`.
 3. **Webhook ≠ pagado**: siempre reconsultar `GET /api/transaction/{id}` y verificar monto, moneda y orden antes de conciliar. Endpoint idempotente y auditado.
 4. Antes de mostrar "Pagar en Payku": días/entregables confirmados · documento tributario calza · riesgo OK · dentro de un **mandato** vigente · segunda aprobación o reautenticación sobre el umbral.
