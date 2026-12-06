@@ -60,7 +60,11 @@
 | 2026-12-06 | T-45b · T-44e | f9755f1 | Seguimiento: vinculación sin enumeración (respuesta única, cupo por número), descarte por antigüedad, redacción siempre, cobro WhatsApp marcado `pagadorEmailEsPropio`; payout fallido con mandato no vigente bloquea, cierre manual exige reconsulta si hay identificador | auditor OK; 1797 + 129. Antes del canal real: envío del código fuera de la respuesta (oráculo de tiempo), límite por IP en el webhook, TTL de `waEventos` |
 | 2026-12-06 | T-46 | ae7431e | Boletas BHE del SII mock con `emisorRutIndex` desde el RUT sellado del perfil (falla cerrado si no calza); revocar la demo conserva boletas con acuerdo, cruce o pago preparado; `esRutValido("0-0")` ahora es falso; `pagadorEmailEsPropio` en vistas; tabla de ejes (Conciliación 🟨 sin "Modo cuadre") | auditor OK (M-1 corregido); 1885 + 129 |
 | 2026-12-06 | T-48 | a812576 | Revisión crítica + ~350 tests: 4xx de PayOut con `status: success` → incierto (riesgo de pago doble); tope diario exige enteros > 0; detector y redacción de WhatsApp resisten dígitos Unicode, invisibles, rellenos Hangul, marcas y NFKC; matriz de 240 casos de payout | payments-risk OK; 2147 + 129 |
-| 2026-12-06 | T-47 | (este) | Entender tu plata: gastos por categoría con reglas propias (solo hash), cartola explicada (recurrentes, raros, glosas marcadas), deudas "me deben / debo"; consentimiento `open_finance` con finalidad `explicar`; sin LLM | auditor OK (Ley 21.131 solo facturas, glosas con tags, tope en tx corregidos) |
+| 2026-12-06 | T-47 | fb8c09b | Entender tu plata: gastos por categoría con reglas propias (solo hash), cartola explicada (recurrentes, raros, glosas marcadas), deudas "me deben / debo"; consentimiento `open_finance` con finalidad `explicar`; sin LLM | auditor OK (Ley 21.131 solo facturas, glosas con tags, tope en tx corregidos) |
+| 2026-12-06 | T-50 | e7434c6 | URLs de Payku: `urlreturn` → `/pago/exitoso` pública (el pagador ya no cae en el login); `/pago/rechazado`; notificación de panel sin `c`/`t` inerte (200 genérico sin leer el cuerpo); no-referrer/no-store en `/pago/*`; `docs/payku-urls.md` | auditor OK; 2367 + 130 |
+| 2026-12-06 | T-49 | aca5026 | Base de deploy: `EnvKeyWrapper` (KEK en Secret Manager, ADR-0009), `apphosting.yaml` (min 0 / max 1, secretos por nombre, Payku sandbox), tope diario por día Santiago con índice, open finance mock solo con `KUADRAI_DEMO=1`, `docs/deploy.md` | auditor OK; payments-risk OK; 2412 + 130 |
+| 2026-12-06 | T-52 | 4a29e89 | CI rojo desde T-48: JWS ficticio literal en un test (gitleaks `jwt`, se ignora la huella exacta y ahora se arma en runtime) y test de conciliación dependiente de la fecha | 2412 + 130 |
+| 2026-12-06 | T-51 | 3f0240a | Seed remoto manual para el proyecto real: guard puro, misma KEK/peppers que App Hosting, verifica todo antes de escribir y aborta sin escribir; `--simular`; doc §10 | auditor OK; 2448 + 130 |
 
 ## Estado de la Fase 0
 
@@ -201,7 +205,8 @@ Pedidos de la organización: SII más simple para el prestador de servicios, "ll
 - Tope diario del wallet: `payouts where ownerUid limit 200` sin filtro de fecha; con 200+ payouts bloquea. Falta índice (ownerUid, creadoEn).
 - Harness de Firestore en memoria sin contención: las carreras (reconsulta paralela, tope de reglas) no se prueban de verdad.
 - T-47: la cartola mock es la misma para cualquier usuario (solo demo; en producción debe fallar o avisar); huella de glosa en `expenseRules` es sha256 sin pepper (pasar a HMAC); dedupe de BHE lee hasta 1000 receipts.
-- Deploy: falta `KmsKeyWrapper` (la app falla cerrado fuera del emulador), `apphosting.yaml`, seed para el proyecto real y secretos en Secret Manager.
+- Deploy: código listo (T-49/T-50/T-51); falta que alguien con acceso a GCP siga `docs/deploy.md` (Blaze, App Hosting, secretos, reglas/índices, URLs en el panel de Payku) y la aprobación del líder. En la nube "simular pago" y WhatsApp mock no corren (limitados a emuladores): falta habilitarlos con `KUADRAI_DEMO=1`.
+- La skill frontend-slides trae scripts de terceros (`deploy.sh`, `export-pdf.sh`, `extract-pptx.py`): confirmar origen antes de ejecutarlos.
 
 - `server-only` aún no protege `@kuadrai/crypto` ni `@kuadrai/integrations` (hallazgo 6 de T-06 y punto 7 de T-10): requiere la dependencia y un mock en Vitest.
 - E2E manual completo de W2 y W2.5 (cobros, documentos, finanzas, honorarios, alertas, boletas, Mis cuentas); falta automatizarlo con Playwright (W6).
