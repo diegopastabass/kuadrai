@@ -72,10 +72,12 @@ Carriles: **A** plataforma/seguridad · **B** SII/conciliación/Payku · **C** h
 
 | Carril | Quién | Carpetas que le pertenecen |
 |---|---|---|
-| **D: frontend** | Diego | `apps/web/src/app/**` (páginas, layouts y componentes de cliente), `apps/web/src/components/**`, `apps/web/src/themes/**`, `apps/web/src/styles/**`, `brand/**` y los textos de la interfaz |
-| **B: lógica de negocio** | Ricardo | `apps/web/src/lib/**` (data, auth, audit, firebase), `apps/web/src/proxy.ts`, `packages/**`, `functions/**`, `firestore.rules`, `storage.rules`, `firestore.indexes.json`, `tests/rules/**` y `harness/**` |
+| **D: frontend** | Diego | `apps/web/src/app/**` (páginas, layouts y componentes de cliente; **salvo `app/api/**`**), `apps/web/public/**`, `apps/web/src/components/**`, `apps/web/src/themes/**`, `apps/web/src/styles/**`, `brand/**` y los textos de la interfaz |
+| **B: lógica de negocio** | Ricardo | `apps/web/src/lib/**` (data, auth, audit, firebase), `apps/web/src/proxy.ts`, `apps/web/src/app/api/**` (route handlers y webhooks, como los de Payku), `apps/web/next.config.ts` (headers de seguridad), `packages/**`, `functions/**`, `firestore.rules`, `storage.rules`, `firestore.indexes.json`, `tests/rules/**` y `harness/**` |
 
 Mientras el equipo sean dos personas, B absorbe también A y C: todo lo que no es interfaz.
+
+Hay páginas que validan un token o tienen seguridad propia, como `app/(public)/confirmar/**`. Lo visual es de D, pero cualquier cambio en cómo se lee o se consume el token pasa por B. `PROGRESS.md` y `docs/` los editan los dos: commits chicos y `git pull --rebase` justo antes.
 
 - **Sin ramas por capa.** Los dos trabajan en `main` (sección anterior). Si una tarea necesita rama, que sea corta y por funcionalidad, e integrada el mismo día.
 - **Primero el contrato.** Por cada funcionalidad, B publica primero la firma de las Server Actions y consultas y los tipos de vista (`lib/data/<módulo>/esquemas.ts` o `tipos.ts`, más una nota en `docs/` si hace falta, como `docs/wallet-frontend.md`). D construye contra esa firma, con datos del seed o un stub mientras la lógica no esté. D no cambia la firma: si necesita otra cosa, se la pide a B.
