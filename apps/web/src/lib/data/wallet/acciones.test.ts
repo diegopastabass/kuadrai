@@ -42,7 +42,7 @@ vi.mock("@/lib/data/payouts/proveedor", () => ({
 }));
 
 const { prepararPagoWallet, confirmarPagoWallet, reconsultarPagoWallet } = await import("./acciones");
-const { vistaPagoWallet, esperaCuentaNuevaMs, ESPERA_CUENTA_NUEVA_MS } = await import("./servidor");
+const { vistaPagoWallet, esperaCuentaNuevaMs, ESPERA_CUENTA_NUEVA_MS, emailSinteticoPayku } = await import("./servidor");
 const { derivarClaveWallet, destinoHash, emitirFirmaWallet, hashFirma } = await import("./firma");
 const { MENSAJES_WALLET } = await import("./tipos");
 const { prepararPagos } = await import("@/lib/data/pagos/acciones");
@@ -456,8 +456,18 @@ describe("confirmarPagoWallet", () => {
     // Una sola llamada a Payku, con order = ppId, la cuenta descifrada justo antes y url_notify firmada.
     expect(mock.crearPayout).toHaveBeenCalledTimes(1);
     const entrada = vi.mocked(mock.crearPayout).mock.calls[0]![0];
-    expect(entrada).toMatchObject({ order: PP, monto: 2000, email: "rodrigo@demo.kuadrai.test" });
-    expect(entrada.cuenta).toEqual({ accountbank_name: NOMBRE_TITULAR, accountbank_rut: RUT_DIEGO.replace("-", ""), accountbank_sbif: "0001", accountbank_type: "2", accountbank_num: NUMERO });
+    // T-44d (S3): correo sintético estable por uid, nunca el de Auth.
+    expect(entrada).toMatchObject({ order: PP, monto: 2000, email: emailSinteticoPayku(PYME, pepperTokens()) });
+    expect(entrada.email).toMatch(/^pyme-[0-9a-f]{16}@demo\.kuadrai\.test$/);
+    expect(entrada.email).not.toContain("rodrigo");
+    expect(emailSinteticoPayku(PYME, pepperTokens())).not.toBe(emailSinteticoPayku(OTRA, pepperTokens()));
+    expect({ ...entrada.cuenta }).toEqual({ accountbank_name: NOMBRE_TITULAR, accountbank_rut: RUT_DIEGO.replace("-", ""), accountbank_sbif: "0001", accountbank_type: "2", accountbank_num: NUMERO });
+    // T-44d (S1): la entrada y su cuenta siguen redactadas al serializarlas o loguearlas.
+    const { inspect } = await import("node:util");
+    const [cuerpoRut] = RUT_DIEGO.split("-");
+    for (const texto of [JSON.stringify(entrada), inspect(entrada, { depth: 5 }), JSON.stringify(entrada.cuenta), inspect(entrada.cuenta), JSON.stringify({ entrada })]) {
+      for (const dato of [NUMERO, NUMERO.replace(/^0+/, ""), cuerpoRut!, "Morales"]) expect(texto).not.toContain(dato);
+    }
     expect(entrada.urlNotify).toMatch(/^https:\/\/app\.kuadrai\.test\/api\/payku\/payout\?t=[0-9a-f]{64}$/);
 
     // jti consumido.
@@ -676,5 +686,55 @@ describe("confirmarPagoWallet", () => {
     h.sesion = sesionReciente(PYME);
     expect(await confirmarPagoWallet(firma)).toMatchObject({ ok: false, codigo: "sin_cuenta_cobro" });
     expect(payout()).toBeUndefined();
+  });
+});
+
+// ======================================================================= T-44d
+
+describe("T-44d: entradas, rate limit de firmas inválidas y pagos con payout ajeno", () => {
+  it("(S2) las firmas inválidas consumen el cupo walletConfirmar antes de auditar; sobre el límite no auditan y frenan también la válida", async () => {
+    await escenario();
+    const { firma } = await preparar();
+    for (let i = 0; i < 10; i++) expect(await confirmarPagoWallet(`a.b.${i}`)).toMatchObject({ ok: false, codigo: "firma_vencida" });
+    expect(h.fs.leer(COLLECTIONS.rateLimits, PYME)!.walletConfirmar).toMatchObject({ n: 10 });
+    const auditadas = deWallet().filter((e) => e.accion === "wallet.firmar").length;
+    expect(auditadas).toBe(10);
+
+    const r = await confirmarPagoWallet("a.b.c");
+    expect(r).toMatchObject({ ok: false, codigo: "error", mensaje: expect.stringMatching(/minuto|segundo|espera/i) });
+    expect(deWallet().filter((e) => e.accion === "wallet.firmar")).toHaveLength(auditadas);
+    // La firma válida comparte el cupo: tampoco pasa (y no llega a Payku).
+    expect(await confirmarPagoWallet(firma)).toMatchObject({ ok: false, codigo: "error" });
+    expect((h.proveedor as MockPayoutAdapter).crearPayout).not.toHaveBeenCalled();
+    expect(cadenaOk()).toBe(true);
+  });
+
+  it("(S4) entradas que no calzan con Zod: exigen sesión y responden sin oráculo; la firma igual se audita como formato", async () => {
+    await escenario();
+    h.sesion = null;
+    await expect(prepararPagoWallet(42 as unknown as string)).rejects.toThrow("NEXT_REDIRECT");
+    await expect(confirmarPagoWallet({ firma: "x" } as unknown as string)).rejects.toThrow("NEXT_REDIRECT");
+    await expect(reconsultarPagoWallet(["pp"] as unknown as string)).rejects.toThrow("NEXT_REDIRECT");
+    h.sesion = sesionReciente(PYME);
+
+    expect(await prepararPagoWallet(42 as unknown as string)).toEqual({ ok: false, codigo: "pago_no_disponible", mensaje: MENSAJES_WALLET.pago_no_disponible });
+    expect(await prepararPagoWallet("x".repeat(51))).toMatchObject({ ok: false, codigo: "pago_no_disponible" });
+    expect(await reconsultarPagoWallet(["pp"] as unknown as string)).toMatchObject({ ok: false, codigo: "no_encontrado" });
+    expect(await reconsultarPagoWallet("pp/../x")).toMatchObject({ ok: false, codigo: "no_encontrado" });
+    for (const malo of [{ firma: "x" }, `${"a".repeat(2048)}.b.c`, "a.b", "a.b.c.d", "a.b.c\n"]) {
+      expect(await confirmarPagoWallet(malo as unknown as string)).toEqual({ ok: false, codigo: "firma_vencida", mensaje: MENSAJES_WALLET.firma_vencida });
+    }
+    expect(deWallet().filter((e) => e.accion === "wallet.firmar").map((e) => e.motivo)).toEqual(Array(5).fill("firma_formato"));
+    expect(payout()).toBeUndefined();
+  });
+
+  it("(L4) un payouts/{ppId} con otro ownerUid bloquea el link y la wallet sin mostrar su estado", async () => {
+    await escenario();
+    h.fs.sembrar(COLLECTIONS.payouts, PP, { ...doc(PP, OTRA, 0), estado: "fallido", monto: 2000 });
+    const pantalla = await listarPagosPreparados(PYME);
+    expect(pantalla.pagos[0]!.urlPago).toBeUndefined();
+    expect(pantalla.pagos[0]!.puedePagarConWallet).toBeUndefined();
+    expect(pantalla.pagos[0]!.estadoWallet).toBeUndefined();
+    expect(pantalla.pagos[0]!.aviso).toMatch(/no está disponible/);
   });
 });

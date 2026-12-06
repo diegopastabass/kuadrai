@@ -8,7 +8,8 @@
  * - Claims: `uid`, `ppId`, `monto`, `dh` (hash del destino), `jti` aleatorio,
  *   `iat` y `exp` (segundos, 5 minutos).
  * - Verificación en tiempo constante, cabecera exacta (bloquea `alg: none`),
- *   vencimiento y uid de la sesión. El consumo del `jti` lo hace el servidor en
+ *   base64url canónico en los tres segmentos (T-44d: una firma no tiene
+ *   variantes que decodifiquen a los mismos bytes), vencimiento y uid de la sesión. El consumo del `jti` lo hace el servidor en
  *   la transacción (`idempotency/wallet-jti-{jti}`).
  *
  * El payload NO va cifrado (el navegador lo puede leer): solo lleva ids, el
@@ -68,6 +69,9 @@ export function hashFirma(firma: string): string {
   return createHash("sha256").update(firma).digest("hex");
 }
 
+/** base64url canónico: re-codificar lo decodificado da el mismo texto (sin bits de relleno distintos de cero). */
+export const esBase64UrlCanonico = (s: string): boolean => SEGMENTO.test(s) && Buffer.from(s, "base64url").toString("base64url") === s;
+
 const mac = (clave: string, entrada: string) => createHmac("sha256", clave).update(entrada).digest();
 
 /** Emite la firma. `jti` se genera aquí (128 bits aleatorios) salvo que el test lo fije. */
@@ -125,7 +129,7 @@ export function verificarFirmaWallet(
 ): { ok: true; claims: ClaimsFirmaWallet } | { ok: false; motivo: MotivoFirmaWalletInvalida } {
   if (typeof firma !== "string" || firma.length > LARGO_MAXIMO_FIRMA) return { ok: false, motivo: "formato" };
   const partes = firma.split(".");
-  if (partes.length !== 3 || !partes.every((p) => SEGMENTO.test(p))) return { ok: false, motivo: "formato" };
+  if (partes.length !== 3 || !partes.every(esBase64UrlCanonico)) return { ok: false, motivo: "formato" };
   const [h, p, s] = partes as [string, string, string];
   if (h !== HEADER_B64) return { ok: false, motivo: "cabecera" };
   const esperado = mac(clave, `${h}.${p}`);

@@ -27,6 +27,16 @@ describe("alerta de pago doble", () => {
     expect(resumenPagoDoble("payout", 300_000).length).toBeLessThanOrEqual(300);
   });
 
+  it("T-44d: la alerta para la pyme que pagó con wallet (payin_pagador) solo pide el reembolso a quien cobra", async () => {
+    expect(await registrarAlertaPagoDoble({ ownerUid: "u-rodrigo", recursoId: "pp-chg-1", monto: 18_000, origen: "payin_pagador" })).toBe(true);
+    const a = AlertSchema.parse(Object.values(h.fs.docs("alerts"))[0]);
+    expect(a.resumen).toBe(resumenPagoDoble("payin_pagador", 18_000));
+    expect(a.resumen).toMatch(/^Posible pago doble de \$18\.000: pagaste este cobro con wallet.*kuadrAI no lo ejecuta\.$/);
+    expect(resumenPagoDoble("payin_pagador", 300_000).length).toBeLessThanOrEqual(300);
+    // Mismo id que la alerta del lado PayOut (payouts/estados.ts usa dueño + id del payout): no se duplica.
+    expect(await registrarAlertaPagoDoble({ ownerUid: "u-rodrigo", recursoId: "pp-chg-1", monto: 18_000, origen: "payout" })).toBe(false);
+  });
+
   it("el id depende del dueño y del recurso", () => {
     expect(idAlertaPagoDoble("u-a", "x")).toMatch(/^pd-[0-9a-f]{40}$/);
     expect(idAlertaPagoDoble("u-a", "x")).not.toBe(idAlertaPagoDoble("u-b", "x"));

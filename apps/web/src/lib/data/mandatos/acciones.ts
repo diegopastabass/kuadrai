@@ -17,7 +17,7 @@
 import "server-only";
 import type { Transaction } from "firebase-admin/firestore";
 import { refresh } from "next/cache";
-import { AgreementSchema, AlertSchema, COLLECTIONS, MandateSchema, PreparedPaymentSchema, type Alert, type Mandate, type PreparedPayment } from "@kuadrai/shared";
+import { AgreementSchema, AlertSchema, COLLECTIONS, EstadoPayoutSchema, MandateSchema, PreparedPaymentSchema, type Alert, type Mandate, type PreparedPayment } from "@kuadrai/shared";
 import { requerirSesion } from "@/lib/auth/session";
 import { leerCabeza, registrarEnTransaccion, type EntradaAuditoria } from "@/lib/audit/registrar";
 import { firestoreAdmin } from "@/lib/firebase/admin";
@@ -187,6 +187,16 @@ export async function crearMandato(_previo: EstadoAccionMandato, entrada: unknow
 
 // ---------------------------------------------------------------- Revocar
 
+/**
+ * ¿El pago preparado tiene un pago con wallet en curso o hecho? (`payouts/{ppId}`
+ * en un estado distinto de `fallido`, o ilegible o de otro dueño: falla cerrado).
+ */
+function payoutActivo(snap: { exists: boolean; get(campo: string): unknown }, uid: string): boolean {
+  if (!snap.exists) return false;
+  const estado = EstadoPayoutSchema.safeParse(snap.get("estado"));
+  return !estado.success || snap.get("ownerUid") !== uid || estado.data !== "fallido";
+}
+
 export async function revocarMandato(entrada: unknown): Promise<EstadoAccionMandato> {
   const { uid } = await requerirSesion(RUTA_MANDATOS);
   const r = EntradaRevocarMandatoSchema.safeParse(entrada);
@@ -215,11 +225,19 @@ export async function revocarMandato(entrada: unknown): Promise<EstadoAccionMand
     const pagosSnap = await tx.get(
       db.collection(COLLECTIONS.preparedPayments).where("ownerUid", "==", uid).where("mandateId", "==", mandatoId).limit(LIMITE_LECTURA),
     );
-    const listos: PreparedPayment[] = [];
+    const candidatos: PreparedPayment[] = [];
     for (const d of pagosSnap.docs) {
       const p = PreparedPaymentSchema.safeParse({ ...d.data(), id: d.id });
-      if (p.success && p.data.ownerUid === uid && p.data.estado === "listo") listos.push(p.data);
+      if (p.success && p.data.ownerUid === uid && p.data.estado === "listo") candidatos.push(p.data);
     }
+    // T-44d: un pago "listo" con un pago con wallet en curso NO se bloquea. La plata
+    // pudo salir ya y kuadrAI no puede detener un PayOut; bloquearlo haría que su
+    // `success` posterior se leyera como pago doble. Ese pago ya no muestra el link
+    // ni la wallet (`pagos/consultas.ts`), y si Payku lo rechaza `payouts/estados.ts`
+    // lo bloquea. Se audita (`pagosEnPagoWallet=N`) y se avisa en el mensaje.
+    const payoutsSnap = candidatos.length > 0 ? await tx.getAll(...candidatos.map((p) => db.collection(COLLECTIONS.payouts).doc(p.id))) : [];
+    const enWallet = new Set(payoutsSnap.filter((s) => payoutActivo(s, uid)).map((s) => s.id));
+    const listos = candidatos.filter((p) => !enWallet.has(p.id));
     const cabeza = await leerCabeza(tx, uid);
 
     const ahora = Date.now();
@@ -244,11 +262,23 @@ export async function revocarMandato(entrada: unknown): Promise<EstadoAccionMand
         accion: "mandato.revocar",
         recurso: { coleccion: COLLECTIONS.mandates, id: mandatoId },
         resultado: "ok",
-        motivo: `estadoPrevio=${/^[a-z_]{1,20}$/.test(estadoPrevio) ? estadoPrevio : "desconocido"};pagosBloqueados=${listos.length}`,
+        motivo:
+          `estadoPrevio=${/^[a-z_]{1,20}$/.test(estadoPrevio) ? estadoPrevio : "desconocido"};pagosBloqueados=${listos.length}` +
+          (enWallet.size > 0 ? `;pagosEnPagoWallet=${enWallet.size}` : ""),
         mandateId: mandatoId,
       },
     ]);
-    return { estado: "ok", mensaje: listos.length > 0 ? `Mandato revocado. Bloqueamos ${listos.length === 1 ? "1 pago preparado" : `${listos.length} pagos preparados`} bajo este mandato.` : "Mandato revocado. kuadrAI ya no puede preparar pagos con él." };
+    const base =
+      listos.length > 0
+        ? `Mandato revocado. Bloqueamos ${listos.length === 1 ? "1 pago preparado" : `${listos.length} pagos preparados`} bajo este mandato.`
+        : "Mandato revocado. kuadrAI ya no puede preparar pagos con él.";
+    const aviso =
+      enWallet.size === 0
+        ? ""
+        : enWallet.size === 1
+          ? " Ojo: 1 pago ya se está pagando con wallet y revocar no lo detiene. Revisa su estado en Pagos."
+          : ` Ojo: ${enWallet.size} pagos ya se están pagando con wallet y revocar no los detiene. Revisa su estado en Pagos.`;
+    return { estado: "ok", mensaje: base + aviso };
   });
 
   if (resultado.estado === "ok") refresh();

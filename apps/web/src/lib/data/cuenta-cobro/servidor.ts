@@ -17,9 +17,9 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { inspect } from "node:util";
 import type { Transaction } from "firebase-admin/firestore";
-import { aadPara, blindIndex } from "@kuadrai/crypto";
+import { aadPara, blindIndex, blindIndexRut, firmasIguales } from "@kuadrai/crypto";
 import { COLLECTIONS, esRutValido, normalizarRut, PayoutAccountSchema, type PayoutAccount } from "@kuadrai/shared";
-import { obtenerSealer } from "@/lib/crypto/sealer";
+import { obtenerSealer, pepperBlindIndex } from "@/lib/crypto/sealer";
 import { firestoreAdmin } from "@/lib/firebase/admin";
 import { ETIQUETAS_TIPO_CUENTA, type VistaCuentaCobro } from "./esquemas";
 
@@ -136,8 +136,13 @@ export function rutFormatoPayku(rut: string): string {
  * El resultado NUNCA se loguea, NUNCA va a la auditoría ni al LLM y NUNCA se
  * devuelve al cliente (Server Action, props o respuesta). Como defensa en
  * profundidad, `JSON.stringify` y `console.log` del objeto muestran
- * "[datos de cuenta redactados]"; el adaptador arma su body copiando los campos
- * (`{ ...datos, email, ... }`), y esa copia sí lleva los valores.
+ * "[datos de cuenta redactados]". Esa redacción vive en propiedades NO
+ * enumerables: un spread (`{ ...datos }`) la pierde y la copia sí mostraría los
+ * valores. Por eso `wallet/servidor.ts` pasa este mismo objeto, sin copiarlo, y
+ * solo el adaptador de PayOut lee los campos uno por uno para armar el body.
+ *
+ * T-44d (L1): el RUT descifrado debe calzar con `titularRutIndex` (el índice que
+ * se comparó con el emisor de la boleta). Si no calza, lanza un error sin datos.
  *
  * Exige que la cuenta esté activa y valide con el esquema. La AAD (uid + ruta)
  * impide abrir con esta función un sello copiado desde otro documento.
@@ -153,6 +158,7 @@ export async function datosParaPayout(cuenta: PayoutAccount): Promise<DatosPayou
     sealer.open(c.numeroCuentaSealed, aad),
   ]);
   if (!numero.endsWith(c.ultimos4)) throw new Error("La cuenta de cobro no calza con sus últimos 4 dígitos");
+  if (!firmasIguales(blindIndexRut(rut, pepperBlindIndex()), c.titularRutIndex)) throw new Error("El titular de la cuenta de cobro no calza con su índice");
   const datos: DatosPayoutCuenta = {
     accountbank_name: nombre,
     accountbank_rut: rutFormatoPayku(rut),

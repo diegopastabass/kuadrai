@@ -346,38 +346,27 @@ describe("pago doble: cobro pagado por PayOut que Payku confirma también por Pa
     expect(decidirConciliacion({ ...COBRO, estado: "pagado" }, { ok: true, estado: PAGADO }, CTX)).toEqual({ cambios: null, auditoria: null });
   });
 
-  it("procesarNotificacionPayku pide la alerta visible una sola vez y no toca el estado", async () => {
+  it("procesarNotificacionPayku devuelve la decisión con la alerta (la crea `aplicar` en su transacción) y no re-audita", async () => {
     const { deps, cobros, auditoria, reloj } = depsEnMemoria(async () => PAGADO, PAGADO_POR_PAYOUT);
-    const alertarPagoDoble = vi.fn(async () => undefined);
-    deps.alertarPagoDoble = alertarPagoDoble;
-    await procesarNotificacionPayku({ cobroId: "chg-1" }, deps);
-    expect(alertarPagoDoble).toHaveBeenCalledTimes(1);
-    expect(alertarPagoDoble).toHaveBeenCalledWith(expect.objectContaining({ id: "chg-1", ownerUid: "uid-1", monto: 18_000 }));
+    const r = await procesarNotificacionPayku({ cobroId: "chg-1" }, deps);
+    expect(r).toMatchObject({ tipo: "procesado", decision: { alertaPagoDoble: true } });
     expect(cobros.get("chg-1")).toMatchObject({ estado: "pagado", ultimoMotivo: "posible_pago_doble" });
     expect(auditoria).toEqual([{ accion: "cobro.alerta", resultado: "error", motivo: "posible_pago_doble;reembolso=propuesto" }]);
 
+    // La siguiente notificación vuelve a pedir la alerta (idempotente en `aplicar`) pero no audita de nuevo.
     reloj.t += ENFRIAMIENTO_CONSULTA_MS + 1;
-    await procesarNotificacionPayku({ cobroId: "chg-1" }, deps);
-    expect(alertarPagoDoble).toHaveBeenCalledTimes(1);
+    const r2 = await procesarNotificacionPayku({ cobroId: "chg-1" }, deps);
+    expect(r2).toMatchObject({ tipo: "procesado", decision: { cambios: null, auditoria: null, alertaPagoDoble: true } });
     expect(auditoria).toHaveLength(1);
   });
 
-  it("si crear la alerta falla, la conciliación igual termina (la auditoría ya quedó) y el log no lleva datos", async () => {
-    const { deps, auditoria } = depsEnMemoria(async () => PAGADO, PAGADO_POR_PAYOUT);
-    deps.alertarPagoDoble = vi.fn(async () => {
-      throw new Error("uid-1 KUA-ABC234");
-    });
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const r = await procesarNotificacionPayku({ cobroId: "chg-1" }, deps);
-    expect(r.tipo).toBe("procesado");
-    expect(auditoria).toHaveLength(1);
-    expect(JSON.stringify(log.mock.calls)).not.toMatch(/uid-1|KUA-/);
-    log.mockRestore();
-  });
-
-  it("sin la dependencia, queda solo la auditoría", async () => {
-    const { deps, auditoria } = depsEnMemoria(async () => PAGADO, PAGADO_POR_PAYOUT);
-    await expect(procesarNotificacionPayku({ cobroId: "chg-1" }, deps)).resolves.toMatchObject({ tipo: "procesado" });
-    expect(auditoria.map((a) => a.motivo)).toEqual(["posible_pago_doble;reembolso=propuesto"]);
+  it("T-44d: con el cobro ya en posible_pago_doble, la decisión repite la alerta sin auditar ni cambiar nada", () => {
+    const yaAlertado: CobroParaConciliar = { ...COBRO, estado: "pagado", ultimoMotivo: "posible_pago_doble" };
+    expect(decidirConciliacion(yaAlertado, { ok: true, estado: PAGADO }, CTX)).toEqual({ cambios: null, auditoria: null, alertaPagoDoble: true });
+    // Sin PayIn confirmado (pending, reembolso o consulta fallida) no se pide la alerta.
+    expect(decidirConciliacion(yaAlertado, { ok: true, estado: { ...PAGADO, estado: "pending" } }, CTX).alertaPagoDoble).toBeUndefined();
+    expect(decidirConciliacion(yaAlertado, { ok: false }, CTX).alertaPagoDoble).toBeUndefined();
+    // Un monto que no calza nunca pide la alerta.
+    expect(decidirConciliacion(yaAlertado, { ok: true, estado: { ...PAGADO, monto: 1 } }, CTX).alertaPagoDoble).toBeUndefined();
   });
 });

@@ -13,6 +13,8 @@ import "server-only";
  * distinto de "fallido" (o ilegible: falla cerrado), NO se muestra `urlPago` ni
  * se ofrece la wallet, para que nadie pague dos veces. El pago preparado sigue
  * "listo" durante el payout; la señal es el documento del payout.
+ * T-44d (L4): un `payouts/{ppId}` con OTRO `ownerUid` también cuenta como activo
+ * (falla cerrado), sin exponer su estado.
  */
 import { ChargeSchema, clp, COLLECTIONS, EstadoPayoutSchema, formatearClp, MandateSchema, PreparedPaymentSchema, ReceiptSchema, type PreparedPayment } from "@kuadrai/shared";
 import type { EstadoPagoWallet } from "@/lib/data/wallet/tipos";
@@ -86,7 +88,7 @@ export async function listarPagosPreparados(uid: string): Promise<PantallaPagos>
     listarCobrosRecibidos(sesion),
     pagos.length > 0 ? db.getAll(...pagos.map((p) => db.collection(COLLECTIONS.payouts).doc(p.id))) : Promise.resolve([]),
   ]);
-  const payouts = new Map(payoutsSnap.filter((s) => s.exists && s.get("ownerUid") === uid).map((s) => [s.id, s]));
+  const payouts = new Map(payoutsSnap.filter((s) => s.exists).map((s) => [s.id, s]));
   const retencionActiva = !retencionSnap.empty;
   const alertaAbierta = !abiertasSnap.empty;
   const boletas = new Map(boletasSnap.map((s) => [s.id, s]));
@@ -107,11 +109,16 @@ export async function listarPagosPreparados(uid: string): Promise<PantallaPagos>
     let aviso: string | undefined;
     let puedePagarConWallet = false;
     // Payout con wallet en curso o hecho: nunca se ofrece otro medio de pago (evita el pago doble).
-    const ps = payouts.get(p.id);
+    const psCualquiera = payouts.get(p.id);
+    // De otro dueño (no debería existir): bloquea igual, pero su estado no se muestra.
+    const payoutAjeno = psCualquiera !== undefined && psCualquiera.get("ownerUid") !== uid;
+    const ps = payoutAjeno ? undefined : psCualquiera;
     const estadoPayout = ps ? EstadoPayoutSchema.safeParse(ps.get("estado")) : null;
     const estadoWallet: EstadoPagoWallet | undefined = estadoPayout?.success ? estadoPayout.data : ps ? "incierto" : undefined;
-    const payoutActivo = estadoWallet !== undefined && estadoWallet !== "fallido";
-    if (payoutActivo) {
+    const payoutActivo = payoutAjeno || (estadoWallet !== undefined && estadoWallet !== "fallido");
+    if (payoutAjeno) {
+      aviso = "Este pago no está disponible ahora. Revísalo más tarde o contáctanos.";
+    } else if (payoutActivo) {
       aviso = estadoWallet === "success" ? "Este pago ya se hizo con wallet." : "Este pago se está pagando con wallet: revisa su estado antes de hacer otra cosa.";
     } else if (p.estado === "listo") {
       const ms = p.mandateId ? mandatos.get(p.mandateId) : undefined;

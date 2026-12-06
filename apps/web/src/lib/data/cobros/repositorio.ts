@@ -1,10 +1,20 @@
 import "server-only";
-import { COLLECTIONS, ChargeSchema, type AuditEvent, type Charge, type PaymentProvider } from "@kuadrai/shared";
+import type { Transaction } from "firebase-admin/firestore";
+import { COLLECTIONS, ChargeSchema, EstadoPayoutSchema, PayoutSchema, type AuditEvent, type Charge, type PaymentProvider } from "@kuadrai/shared";
 import { leerCabeza, registrarEnTransaccion } from "@/lib/audit/registrar";
 import { requerirSesion } from "@/lib/auth/session";
 import { firestoreAdmin } from "@/lib/firebase/admin";
-import { registrarAlertaPagoDoble } from "@/lib/data/alertas/pago-doble";
-import { ESTADOS_EN_CURSO, evaluarReserva, type CobroParaConciliar, type DecisionAplicable, type DepsConciliacion } from "./conciliacion";
+import { crearAlertaPagoDobleEnTransaccion, leerAlertaPagoDoble, type LecturaAlertaPagoDoble } from "@/lib/data/alertas/pago-doble";
+import { idPagoPreparado } from "@/lib/data/pagos/preparar";
+import {
+  ESTADOS_EN_CURSO,
+  evaluarReserva,
+  MOTIVO_PAGADO_POR_PAYOUT,
+  MOTIVO_POSIBLE_PAGO_DOBLE,
+  type CobroParaConciliar,
+  type DecisionAplicable,
+  type DepsConciliacion,
+} from "./conciliacion";
 import { evaluarLimiteCobros, ID_COBRO } from "./politica";
 
 /** Fila de la lista de cobros: sin el email sellado ni datos del pagador. */
@@ -19,24 +29,69 @@ export interface CobroListado {
   creadoEn: number;
   /** Una notificación de pago cayó en enfriamiento: se muestra "Verificando pago…". */
   reconsultaPendiente: boolean;
+  /**
+   * T-44d: la pyme está pagando (o ya pagó) este cobro con su wallet: existe
+   * `payouts/pp-<id>` en un estado distinto de `fallido`, o ilegible (falla
+   * cerrado). Viene SIN `url`: la interfaz muestra "En pago con wallet" y no
+   * ofrece el link ni "Simular pago (demo)", para que nadie pague dos veces.
+   */
+  enPagoWallet?: true;
 }
 
 const MAX_LISTADO = 200;
 
 /**
+ * ¿El payout de la pyme para este cobro (`payouts/pp-<chargeId>`) bloquea el
+ * link? Sí si existe y su estado no es `fallido`, o si es ilegible o no calza
+ * con el cobro (falla cerrado). Un `fallido` no salió plata: el link vuelve.
+ */
+function payoutBloqueaLink(snap: { exists: boolean; get(campo: string): unknown }, chargeId: string, cobradorUid: string): boolean {
+  if (!snap.exists) return false;
+  const estado = EstadoPayoutSchema.safeParse(snap.get("estado"));
+  if (!estado.success) return true;
+  if (snap.get("chargeId") !== chargeId || snap.get("cobradorId") !== cobradorUid) return true;
+  return estado.data !== "fallido";
+}
+
+/**
+ * Para `simularPagoDemo` (`cobros/acciones.ts`): `true` si el cobro está en
+ * pago con wallet (mismo criterio que `listarCobros`). Ante un error de lectura
+ * también devuelve `true` (falla cerrado).
+ */
+export async function cobroEnPagoWallet(cobro: { id: string; ownerUid: string }): Promise<boolean> {
+  try {
+    const snap = await firestoreAdmin().collection(COLLECTIONS.payouts).doc(idPagoPreparado(cobro.id)).get();
+    return payoutBloqueaLink(snap, cobro.id, cobro.ownerUid);
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Cobros del usuario, más recientes primero. DAL: verifica la sesión y que el
  * `uid` pedido sea el de la sesión. Ordena en Firestore (índice compuesto
  * `charges (ownerUid ASC, creadoEn DESC)`) para que el límite deje los más recientes.
+ *
+ * T-44d: si la pyme paga el cobro con su wallet (`payouts/pp-<id>` activo o
+ * ilegible), la fila no trae `url` y viene con `enPagoWallet: true`.
  */
 export async function listarCobros(uid: string): Promise<CobroListado[]> {
   const sesion = await requerirSesion("/cobros");
   if (sesion.uid !== uid) throw new Error("No autorizado");
   const snap = await firestoreAdmin().collection(COLLECTIONS.charges).where("ownerUid", "==", uid).orderBy("creadoEn", "desc").limit(MAX_LISTADO).get();
-  const filas: CobroListado[] = [];
+  const validos: Charge[] = [];
   for (const doc of snap.docs) {
     const r = ChargeSchema.safeParse(doc.data());
     if (!r.success) continue; // Documento corrupto: no se muestra (y no se loguea su contenido).
-    const c = r.data;
+    validos.push(r.data);
+  }
+  const db = firestoreAdmin();
+  const payoutsSnap = validos.length > 0 ? await db.getAll(...validos.map((c) => db.collection(COLLECTIONS.payouts).doc(idPagoPreparado(c.id)))) : [];
+  const filas: CobroListado[] = [];
+  validos.forEach((c, i) => {
+    const s = payoutsSnap[i];
+    // Sin lectura del payout (no debería pasar): falla cerrado.
+    const enPagoWallet = !s || s.id !== idPagoPreparado(c.id) || payoutBloqueaLink(s, c.id, uid);
     filas.push({
       id: c.id,
       referencia: c.referencia,
@@ -44,11 +99,12 @@ export async function listarCobros(uid: string): Promise<CobroListado[]> {
       monto: c.monto,
       estado: c.estado,
       provider: c.provider,
-      ...(c.url ? { url: c.url } : {}),
+      ...(c.url && !enPagoWallet ? { url: c.url } : {}),
       creadoEn: c.creadoEn,
       reconsultaPendiente: c.reconsultaPendiente === true,
+      ...(enPagoWallet ? { enPagoWallet: true as const } : {}),
     });
-  }
+  });
   return filas.sort((a, b) => b.creadoEn - a.creadoEn);
 }
 
@@ -99,6 +155,30 @@ export async function reservarCupoCobro(uid: string): Promise<boolean> {
   });
 }
 
+/** Motivos con los que la conciliación puede pedir la alerta de pago doble. */
+const PUEDE_SER_PAGO_DOBLE: ReadonlySet<string> = new Set([MOTIVO_PAGADO_POR_PAYOUT, MOTIVO_POSIBLE_PAGO_DOBLE]);
+
+interface LecturaPagoDoble {
+  cobrador: LecturaAlertaPagoDoble;
+  /** La pyme que pagó con wallet, si su payout se lee bien y calza con el cobro. */
+  pagador: { uid: string; monto: number; lectura: LecturaAlertaPagoDoble } | null;
+}
+
+/**
+ * Lecturas previas del pago doble: la alerta de quien cobra (recurso = cobro) y,
+ * si `payouts/pp-<cobro>` es legible y calza (mismo cobro y cobrador, otro
+ * dueño), la de la pyme que pagó (recurso = payout, el mismo id que usa
+ * `payouts/estados.ts`: si ya la creó ese lado, no se duplica).
+ */
+async function leerPagoDoble(tx: Transaction, cobro: CobroParaConciliar): Promise<LecturaPagoDoble> {
+  const cobrador = await leerAlertaPagoDoble(tx, cobro.ownerUid, cobro.id);
+  const snap = await tx.get(firestoreAdmin().collection(COLLECTIONS.payouts).doc(idPagoPreparado(cobro.id)));
+  const p = snap.exists ? PayoutSchema.safeParse({ ...snap.data(), id: snap.id }) : null;
+  const payout = p?.success && p.data.chargeId === cobro.id && p.data.cobradorId === cobro.ownerUid && p.data.ownerUid !== cobro.ownerUid ? p.data : null;
+  if (!payout) return { cobrador, pagador: null };
+  return { cobrador, pagador: { uid: payout.ownerUid, monto: payout.monto, lectura: await leerAlertaPagoDoble(tx, payout.ownerUid, payout.id) } };
+}
+
 /**
  * Dependencias de conciliación con Firestore (Admin SDK). El cobro se lee por
  * id (`c` autenticado del webhook, o el de la demo); la reserva de consulta y
@@ -133,6 +213,8 @@ export function depsConciliacionFirestore(proveedor: PaymentProvider, actor: Aud
         const snap = await tx.get(ref);
         const actual = snap.exists ? aCobroParaConciliar(snap.data()) : null;
         if (!actual) return { cambios: null, auditoria: null };
+        // Posible pago doble (T-44d): las alertas se leen ANTES de escribir, en esta misma transacción.
+        const pagoDoble = PUEDE_SER_PAGO_DOBLE.has(actual.ultimoMotivo ?? "") ? await leerPagoDoble(tx, actual) : null;
         const cabeza = await leerCabeza(tx, actual.ownerUid);
         const decision = decidir(actual);
         const consulta =
@@ -159,13 +241,18 @@ export function depsConciliacionFirestore(proveedor: PaymentProvider, actor: Aud
             cabeza,
           );
         }
+        if (decision.alertaPagoDoble) {
+          // Alertas visibles que PROPONEN el reembolso (nunca se ejecuta). Solo crea las que falten.
+          if (!pagoDoble) throw new Error("conciliacion: alerta de pago doble sin lectura previa");
+          const ahora = Date.now();
+          crearAlertaPagoDobleEnTransaccion(tx, pagoDoble.cobrador, { ownerUid: actual.ownerUid, monto: actual.monto, origen: "payin", ahora });
+          if (pagoDoble.pagador) {
+            crearAlertaPagoDobleEnTransaccion(tx, pagoDoble.pagador.lectura, { ownerUid: pagoDoble.pagador.uid, monto: pagoDoble.pagador.monto, origen: "payin_pagador", ahora });
+          }
+        }
         return decision;
       });
     },
     ahora: () => Date.now(),
-    // Posible pago doble (T-44c): alerta visible para quien cobra; el reembolso solo se propone.
-    async alertarPagoDoble(cobro) {
-      await registrarAlertaPagoDoble({ ownerUid: cobro.ownerUid, recursoId: cobro.id, monto: cobro.monto, origen: "payin" });
-    },
   };
 }

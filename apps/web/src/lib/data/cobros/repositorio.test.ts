@@ -22,7 +22,8 @@ vi.mock("@/lib/auth/session", () => ({
   },
 }));
 
-const { listarCobros, leerCobroPropio, reservarCupoCobro, depsConciliacionFirestore } = await import("./repositorio");
+const { listarCobros, leerCobroPropio, reservarCupoCobro, depsConciliacionFirestore, cobroEnPagoWallet } = await import("./repositorio");
+const { idAlertaPagoDoble, resumenPagoDoble } = await import("@/lib/data/alertas/pago-doble");
 const { procesarNotificacionPayku } = await import("./conciliacion");
 
 const T0 = Date.parse("2026-12-05T15:00:00Z");
@@ -102,6 +103,59 @@ describe("listarCobros", () => {
     h.fs.sembrar("charges", "zz-reciente", cobro("zz-reciente", "u-cami", { creadoEn: T0 }));
     const filas = await listarCobros("u-cami");
     expect(filas[0]?.id).toBe("zz-reciente");
+  });
+});
+
+/** `payouts/pp-<chargeId>` de la pyme u-rodrigo hacia el cobro de u-cami (sintético). */
+function payout(chargeId: string, extra: Datos = {}): Datos {
+  return {
+    id: `pp-${chargeId}`,
+    ownerUid: "u-rodrigo",
+    creadoEn: T0 - 1000,
+    actualizadoEn: T0 - 1000,
+    preparedPaymentId: `pp-${chargeId}`,
+    chargeId,
+    cobradorId: "u-cami",
+    payoutAccountId: "pa-1",
+    monto: 18_000,
+    estado: "pending",
+    firmaHash: "f".repeat(64),
+    ...extra,
+  };
+}
+
+describe("listarCobros con pago con wallet (T-44d, M2)", () => {
+  beforeEach(() => {
+    for (const id of ["libre", "enpago", "hecho", "fallido", "ilegible", "nocalza", "incierto"]) h.fs.sembrar("charges", id, cobro(id, "u-cami"));
+    h.fs.sembrar("payouts", "pp-enpago", payout("enpago"));
+    h.fs.sembrar("payouts", "pp-hecho", payout("hecho", { estado: "success" }));
+    h.fs.sembrar("payouts", "pp-fallido", payout("fallido", { estado: "fallido" }));
+    h.fs.sembrar("payouts", "pp-ilegible", payout("ilegible", { estado: "???" }));
+    h.fs.sembrar("payouts", "pp-nocalza", payout("nocalza", { estado: "fallido", chargeId: "otro" }));
+    h.fs.sembrar("payouts", "pp-incierto", payout("incierto", { estado: "incierto" }));
+  });
+
+  it("oculta el link y marca enPagoWallet con un payout distinto de fallido, ilegible o que no calza; fallido deja el link", async () => {
+    const filas = new Map((await listarCobros("u-cami")).map((f) => [f.id, f]));
+    expect(filas.get("libre")).toMatchObject({ url: expect.any(String) });
+    expect(filas.get("libre")).not.toHaveProperty("enPagoWallet");
+    expect(filas.get("fallido")).toMatchObject({ url: expect.any(String) });
+    expect(filas.get("fallido")).not.toHaveProperty("enPagoWallet");
+    for (const id of ["enpago", "hecho", "ilegible", "nocalza", "incierto"]) {
+      expect(filas.get(id), id).toMatchObject({ enPagoWallet: true });
+      expect(filas.get(id), id).not.toHaveProperty("url");
+    }
+  });
+
+  it("cobroEnPagoWallet (para Simular pago): mismo criterio, y falla cerrado si la lectura falla", async () => {
+    await expect(cobroEnPagoWallet({ id: "libre", ownerUid: "u-cami" })).resolves.toBe(false);
+    await expect(cobroEnPagoWallet({ id: "fallido", ownerUid: "u-cami" })).resolves.toBe(false);
+    await expect(cobroEnPagoWallet({ id: "enpago", ownerUid: "u-cami" })).resolves.toBe(true);
+    await expect(cobroEnPagoWallet({ id: "ilegible", ownerUid: "u-cami" })).resolves.toBe(true);
+    // Un payout que apunta a otro cobrador no calza: falla cerrado.
+    await expect(cobroEnPagoWallet({ id: "libre-x", ownerUid: "u-cami" })).resolves.toBe(false);
+    h.fs.sembrar("payouts", "pp-libre-x", payout("libre-x", { cobradorId: "u-otra", estado: "fallido" }));
+    await expect(cobroEnPagoWallet({ id: "libre-x", ownerUid: "u-cami" })).resolves.toBe(true);
   });
 });
 
@@ -342,6 +396,75 @@ describe("depsConciliacionFirestore", () => {
       await procesarNotificacionPayku({ cobroId: "c1" }, deps);
       expect(Object.keys(h.fs.docs("alerts"))).toHaveLength(1);
       expect(auditoria()).toHaveLength(1);
+    });
+
+    it("T-44d (M1): las alertas de quien cobra y de la pyme que pagó se crean en la MISMA transacción que la auditoría", async () => {
+      h.fs.sembrar("charges", "c1", cobro("c1", "u-cami", { estado: "pagado", ultimoMotivo: "pagado_por_payout" }));
+      h.fs.sembrar("payouts", "pp-c1", payout("c1", { estado: "success", monto: 18_000 }));
+      registrarEnProveedor("c1", "success");
+      await procesarNotificacionPayku({ cobroId: "c1" }, depsConciliacionFirestore(mock, actor));
+
+      const lote = h.fs.commits.at(-1)!;
+      expect(lote.filter((w) => w.col === "alerts").map((w) => [w.op, w.id]).sort()).toEqual(
+        [
+          ["create", idAlertaPagoDoble("u-cami", "c1")],
+          ["create", idAlertaPagoDoble("u-rodrigo", "pp-c1")],
+        ].sort(),
+      );
+      expect(lote.some((w) => w.col === "audit")).toBe(true);
+      expect(h.fs.leer("alerts", idAlertaPagoDoble("u-cami", "c1"))).toMatchObject({ ownerUid: "u-cami", resumen: resumenPagoDoble("payin", 18_000) });
+      expect(h.fs.leer("alerts", idAlertaPagoDoble("u-rodrigo", "pp-c1"))).toMatchObject({
+        ownerUid: "u-rodrigo",
+        tipo: "posible_pago_doble",
+        estado: "abierta",
+        severidad: "alta",
+        resumen: resumenPagoDoble("payin_pagador", 18_000),
+      });
+      expect(resumenPagoDoble("payin_pagador", 300_000).length).toBeLessThanOrEqual(300);
+      expect(cadenaValida("u-cami")).toBe(true);
+    });
+
+    it("T-44d (M1): si la transacción no confirma, no queda ni la auditoría ni la alerta; el reintento crea las dos", async () => {
+      h.fs.sembrar("charges", "c1", cobro("c1", "u-cami", { estado: "pagado", ultimoMotivo: "pagado_por_payout" }));
+      registrarEnProveedor("c1", "success");
+      const deps = depsConciliacionFirestore(mock, actor);
+      const reservar = deps.reservarConsulta.bind(deps);
+      // La reserva confirma; la transacción de `aplicar` cae.
+      deps.reservarConsulta = async (...a) => {
+        const r = await reservar(...a);
+        h.fs.fallarProximoCommit();
+        return r;
+      };
+      await expect(procesarNotificacionPayku({ cobroId: "c1" }, deps)).rejects.toThrow("ABORTED");
+      expect(h.fs.docs("alerts")).toEqual({});
+      expect(h.fs.docs("audit")).toEqual({});
+      expect(h.fs.leer("charges", "c1")).toMatchObject({ ultimoMotivo: "pagado_por_payout" });
+
+      deps.reservarConsulta = reservar;
+      vi.setSystemTime(T0 + 60_000);
+      await procesarNotificacionPayku({ cobroId: "c1" }, deps);
+      expect(Object.keys(h.fs.docs("alerts"))).toEqual([idAlertaPagoDoble("u-cami", "c1")]);
+      expect(auditoria().map((e) => e.motivo)).toEqual(["posible_pago_doble;reembolso=propuesto"]);
+    });
+
+    it("T-44d (M1): un cobro que quedó en posible_pago_doble sin alerta (antes de T-44d) la recupera sin re-auditar; la de la pyme no se duplica", async () => {
+      h.fs.sembrar("charges", "c1", cobro("c1", "u-cami", { estado: "pagado", ultimoMotivo: "posible_pago_doble" }));
+      h.fs.sembrar("payouts", "pp-c1", payout("c1", { estado: "success" }));
+      // La alerta de la pyme ya la había creado `payouts/estados.ts` (mismo id).
+      h.fs.sembrar("alerts", idAlertaPagoDoble("u-rodrigo", "pp-c1"), { id: idAlertaPagoDoble("u-rodrigo", "pp-c1"), ownerUid: "u-rodrigo", marca: "previa" });
+      registrarEnProveedor("c1", "success");
+      await procesarNotificacionPayku({ cobroId: "c1" }, depsConciliacionFirestore(mock, actor));
+      expect(Object.keys(h.fs.docs("alerts")).sort()).toEqual([idAlertaPagoDoble("u-cami", "c1"), idAlertaPagoDoble("u-rodrigo", "pp-c1")].sort());
+      expect(h.fs.leer("alerts", idAlertaPagoDoble("u-rodrigo", "pp-c1"))).toMatchObject({ marca: "previa" });
+      expect(auditoria()).toEqual([]);
+    });
+
+    it("T-44d (M1): un payout ilegible o de otro cobro no genera alerta para nadie más que quien cobra", async () => {
+      h.fs.sembrar("charges", "c1", cobro("c1", "u-cami", { estado: "pagado", ultimoMotivo: "pagado_por_payout" }));
+      h.fs.sembrar("payouts", "pp-c1", payout("c1", { chargeId: "otro" }));
+      registrarEnProveedor("c1", "success");
+      await procesarNotificacionPayku({ cobroId: "c1" }, depsConciliacionFirestore(mock, actor));
+      expect(Object.keys(h.fs.docs("alerts"))).toEqual([idAlertaPagoDoble("u-cami", "c1")]);
     });
 
     it("expone el proveedor, delega la consulta y usa el reloj", async () => {

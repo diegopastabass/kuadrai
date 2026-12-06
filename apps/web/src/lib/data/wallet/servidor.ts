@@ -46,7 +46,23 @@ import "server-only";
  * 10. (al confirmar) el monto firmado es el del pago preparado.
  *
  * Nunca se loguean ni auditan datos bancarios, la firma ni tokens: solo códigos.
+ *
+ * Resolución manual de un payout `incierto` o `reservado` (T-44d, sin código
+ * nuevo). Nunca se reintenta el POST ni se crea otro payout para el mismo pago
+ * (order = ppId, `tx.create`). Se resuelve reconsultando a Payku:
+ * 1. "Actualizar estado" (`reconsultarPagoWalletDeSesion` → `reconsultarPayout`,
+ *    `GET /api/payoutv3/{id}` con el identificador guardado). Un `reservado` sin
+ *    identificador de más de 2 minutos pasa solo a `incierto`.
+ * 2. Si Payku lo conoce, manda su estado: `success` deja el pago
+ *    `pagado_por_usuario`; un rechazo lo deja `fallido` o bloqueado.
+ * 3. Si Payku no lo conoce (sin identificador, o el panel del sandbox no tiene
+ *    ese `order`), no salió plata: alguien del equipo lo verifica en el panel y
+ *    lo pasa a `fallido` con el Admin SDK y su evento de auditoría. Desde ahí
+ *    sigue como cualquier `fallido`: vuelve el link de Payku y no se reintenta
+ *    por wallet. Mientras tanto el payout sigue bloqueando el link (falla cerrado).
  */
+import { createHmac } from "node:crypto";
+import { inspect } from "node:util";
 import type { Transaction } from "firebase-admin/firestore";
 import { firmasIguales } from "@kuadrai/crypto";
 import {
@@ -70,7 +86,7 @@ import { ErrorPayout, MockPayoutAdapter, PayoutIncierto, type CrearPayoutInput, 
 import { leerCabeza, registrarAuditoria, registrarEnTransaccion, type EntradaAuditoria } from "@/lib/audit/registrar";
 import { reautenticacionReciente, requerirSesion } from "@/lib/auth/session";
 import { pepperTokens } from "@/lib/crypto/sealer";
-import { authAdmin, firestoreAdmin } from "@/lib/firebase/admin";
+import { firestoreAdmin } from "@/lib/firebase/admin";
 import { hayRetencionActivaEnTransaccion } from "@/lib/data/alertas/consultas";
 import { pagosDemoPermitidos } from "@/lib/data/cobros/politica";
 import { ETIQUETAS_TIPO_CUENTA } from "@/lib/data/cuenta-cobro/esquemas";
@@ -114,9 +130,6 @@ const LIMITE_ALERTAS = 5;
 const LIMITE_PREPARAR: ReglaLimite = { max: 20, ventanaMs: 10 * 60_000 };
 const LIMITE_CONFIRMAR: ReglaLimite = { max: 10, ventanaMs: 10 * 60_000 };
 const ASUNTO_PAYOUT = "Pago de honorarios con kuadrAI";
-/** Respaldo si la cuenta de Auth no tiene un correo que Payku acepte (sintético, de demo). */
-const EMAIL_RESPALDO = "pagos@demo.kuadrai.test";
-const EMAIL_PAYKU = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
 
 const ESTADOS_COBRO_POR_PAGAR: ReadonlySet<Charge["estado"]> = new Set(["enviado", "pendiente"]);
 
@@ -464,14 +477,15 @@ async function reservarPayout(uid: string, claims: ClaimsFirmaWallet, firma: str
   });
 }
 
-async function emailPayku(uid: string): Promise<string> {
-  try {
-    const email = (await authAdmin().getUser(uid)).email;
-    if (typeof email === "string" && email.length <= 50 && EMAIL_PAYKU.test(email)) return email;
-  } catch {
-    // Sin correo legible: se usa el de respaldo (sintético).
-  }
-  return EMAIL_RESPALDO;
+/**
+ * Correo que va a Payku (T-44d): SIEMPRE sintético y estable por uid,
+ * `pyme-<16 hex>@demo.kuadrai.test`, nunca el correo de Auth (dato personal
+ * que Payku no necesita). El hash es un HMAC con una subclave del pepper de
+ * tokens: desde el correo no se puede volver al uid.
+ */
+export function emailSinteticoPayku(uid: string, pepper: string): string {
+  const clave = createHmac("sha256", pepper).update("subclave:wallet-email:v1").digest();
+  return `pyme-${createHmac("sha256", clave).update(uid).digest("hex").slice(0, 16)}@demo.kuadrai.test`;
 }
 
 async function auditarSuelto(entrada: EntradaAuditoria): Promise<boolean> {
@@ -496,6 +510,17 @@ async function aplicarSeguro(uid: string, ppId: string, estado: "pending" | "fal
   }
 }
 
+const ENTRADA_REDACTADA = "[entrada de payout redactada]";
+
+/** `JSON.stringify` y `inspect`/`console.log` del objeto muestran un texto fijo (no enumerables: no viajan en un spread). */
+function redactar<T extends object>(obj: T): T {
+  Object.defineProperties(obj, {
+    toJSON: { value: () => ENTRADA_REDACTADA, enumerable: false },
+    [inspect.custom]: { value: () => ENTRADA_REDACTADA, enumerable: false },
+  });
+  return obj;
+}
+
 /** Fuera de la transacción: descifra justo antes del POST y aplica el resultado. Sin reintentos. */
 async function enviarPayout(uid: string, ctx: ContextoPago): Promise<EstadoPagoWallet> {
   const ppId = ctx.pp.id;
@@ -507,11 +532,14 @@ async function enviarPayout(uid: string, ctx: ContextoPago): Promise<EstadoPagoW
   try {
     proveedor = obtenerProveedorPayout();
     const urlNotify = urlNotifyPayout(process.env.KUADRAI_ORIGEN_APP, pepperTokens(), ppId);
-    const email = await emailPayku(uid);
+    const email = emailSinteticoPayku(uid, pepperTokens());
     if (!(await auditarSuelto(recursoOk("ok", `estado=enviando;proveedor=${proveedor.nombre};notify=${urlNotify ? 1 : 0}`)))) throw new Error("auditoria");
     const datos = await datosParaPayout(ctx.cuenta);
-    // Copia de los campos (el objeto original se redacta al serializarlo).
-    entrada = { order: ppId, monto: ctx.pp.monto, email, subject: ASUNTO_PAYOUT, cuenta: { ...datos }, urlNotify };
+    // Se pasa `datos` SIN copiar: conserva su `toJSON` e `inspect.custom` no
+    // enumerables (un spread los perdería). El adaptador lee campo por campo.
+    // `entrada` también se redacta: si alguien la loguea o la serializa entera,
+    // no sale la cuenta.
+    entrada = redactar({ order: ppId, monto: ctx.pp.monto, email, subject: ASUNTO_PAYOUT, cuenta: datos, urlNotify });
   } catch (e) {
     const codigo = e instanceof ErrorPayout ? e.codigo : "preparacion";
     const estado = await aplicarSeguro(uid, ppId, "fallido", `wallet_${codigo}`);
@@ -539,6 +567,31 @@ async function enviarPayout(uid: string, ctx: ContextoPago): Promise<EstadoPagoW
   }
 }
 
+/**
+ * Firma inválida (T-44d): consume el mismo cupo `walletConfirmar` que una firma
+ * válida y se audita en esa transacción. Sobre el límite no audita ni escribe
+ * (así no se puede inflar la auditoría a fuerza de firmas basura) y devuelve
+ * cuánto esperar. Si Firestore falla, responde igual que una firma inválida.
+ */
+async function rechazarFirmaInvalida(uid: string, motivo: string): Promise<number | null> {
+  try {
+    const db = firestoreAdmin();
+    return await db.runTransaction(async (tx): Promise<number | null> => {
+      const ahora = Date.now();
+      const limiteRef = db.collection(COLLECTIONS.rateLimits).doc(uid);
+      const limite = evaluarLimite((await tx.get(limiteRef)).get("walletConfirmar"), ahora, LIMITE_CONFIRMAR);
+      if (!limite.permitido) return limite.reintentarEnMs;
+      const cabeza = await leerCabeza(tx, uid);
+      tx.set(limiteRef, { walletConfirmar: limite.siguiente }, { merge: true });
+      registrarEnTransaccion(tx, eventoWallet(uid, "wallet.firmar", "firma-invalida", "rechazado", `firma_${motivo}`), cabeza);
+      return null;
+    });
+  } catch (e) {
+    console.error("wallet: fallo al registrar una firma inválida", nombreError(e));
+    return null;
+  }
+}
+
 export async function confirmarPagoWalletDeSesion(firma: unknown): Promise<ResultadoConfirmarWallet> {
   const sesion = await requerirSesion(RUTA_PAGOS_WALLET);
   const { uid } = sesion;
@@ -553,7 +606,8 @@ export async function confirmarPagoWalletDeSesion(firma: unknown): Promise<Resul
   }
   const verificacion = verificarFirmaWallet(clave, firma, uid, Date.now());
   if (!verificacion.ok) {
-    await auditarSuelto(eventoWallet(uid, "wallet.firmar", "firma-invalida", "rechazado", `firma_${verificacion.motivo}`));
+    const espera = await rechazarFirmaInvalida(uid, verificacion.motivo);
+    if (espera !== null) return { ok: false, codigo: "error", mensaje: mensajeEspera(espera) };
     return { ok: false, codigo: "firma_vencida", mensaje: MENSAJES_WALLET.firma_vencida };
   }
   const { claims } = verificacion;

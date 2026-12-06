@@ -14,7 +14,7 @@ import { crearCobroInterno } from "./crear";
 import { erroresPorCampo, FormularioCobroSchema, leerFormularioCobro, type CampoFormularioCobro } from "./esquemas";
 import { ENFRIAMIENTO_ACTUALIZAR_MS, ID_COBRO } from "./politica";
 import { ESTADOS_COBRO_SIMULABLES, obtenerProveedor, proveedorMock } from "./proveedor";
-import { depsConciliacionFirestore, leerCobroPropio } from "./repositorio";
+import { cobroEnPagoWallet, depsConciliacionFirestore, leerCobroPropio } from "./repositorio";
 
 export interface ResultadoCrearCobro {
   ok: boolean;
@@ -69,6 +69,8 @@ export async function simularPagoDemo(formData: FormData): Promise<void> {
   const cobro = await leerCobroPropio(uid, entrada.data.cobroId);
   // Solo cobros del mock que siguen esperando el pago.
   if (!cobro?.providerId || cobro.provider !== "mock" || !ESTADOS_SIMULABLES.has(cobro.estado)) return;
+  // Con un PayOut en curso o hecho, simular el PayIn sería un pago doble (T-44d).
+  if (await cobroEnPagoWallet(cobro)) return;
 
   // El almacén del mock es en memoria: rehidrata cobros del seed o de antes de reiniciar.
   mock.registrarExistente({ providerId: cobro.providerId, referencia: cobro.referencia, monto: cobro.monto });

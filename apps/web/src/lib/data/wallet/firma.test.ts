@@ -34,6 +34,20 @@ describe("firma de wallet", () => {
     expect(verificarFirmaWallet(CLAVE, firma, "u-pyme", T0 - 120_000)).toEqual({ ok: false, motivo: "vencida" });
   });
 
+  it("T-44d: exige base64url canónico (una variante con bits de relleno cambiados decodifica igual pero no vale)", () => {
+    const { firma } = emitirFirmaWallet(CLAVE, DATOS, T0);
+    const [h, p, s] = firma.split(".") as [string, string, string];
+    const ALFABETO = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    // 32 bytes → 43 caracteres: el último lleva 2 bits de relleno. Cambiar el bit bajo no cambia los bytes.
+    const ultimo = ALFABETO.indexOf(s.at(-1)!);
+    const variante = `${s.slice(0, -1)}${ALFABETO[ultimo ^ 1]}`;
+    expect(Buffer.from(variante, "base64url").equals(Buffer.from(s, "base64url"))).toBe(true);
+    expect(verificarFirmaWallet(CLAVE, `${h}.${p}.${variante}`, "u-pyme", T0)).toEqual({ ok: false, motivo: "formato" });
+    // El payload también: con "=" o con un carácter de más que se descarta al decodificar.
+    expect(verificarFirmaWallet(CLAVE, `${h}.${p}A.${s}`, "u-pyme", T0).ok).toBe(false);
+    expect(verificarFirmaWallet(CLAVE, firma, "u-pyme", T0).ok).toBe(true);
+  });
+
   it("de otro uid", () => {
     const { firma } = emitirFirmaWallet(CLAVE, DATOS, T0);
     expect(verificarFirmaWallet(CLAVE, firma, "u-otro", T0)).toEqual({ ok: false, motivo: "uid" });
