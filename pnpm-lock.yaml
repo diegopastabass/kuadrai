@@ -222,11 +222,11 @@ importers:
   apps/web:
     dependencies:
       '@astryxdesign/core':
-        specifier: 0.7.19
-        version: 0.7.19(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.7.21
+        version: 0.7.21(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@astryxdesign/theme-neutral':
-        specifier: 0.7.19
-        version: 0.7.19(@astryxdesign/core@0.7.19(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.3)(react@19.3.1)
+        specifier: 0.7.21
+        version: 0.7.21(@astryxdesign/core@0.7.21(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.3)(react@19.3.1)
       '@fontsource/bricolage-grotesque':
         specifier: 5.3.0
         version: 5.3.0
@@ -271,8 +271,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@astryxdesign/cli':
-        specifier: 0.7.19
-        version: 0.7.19(@astryxdesign/core@0.7.19(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(supports-color@7.2.0)
+        specifier: 0.7.21
+        version: 0.7.21(@astryxdesign/core@0.7.21(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(supports-color@7.2.0)
       '@tailwindcss/turbopack':
         specifier: 4.3.3
         version: 4.3.3
@@ -359,8 +359,8 @@ packages:
   '@apidevtools/json-schema-ref-parser@9.1.2':
     resolution: {integrity: sha512-r1w81DpR+KyRWd3f+rk6TNqMgedmAxZP5v5KWlXQWlgMUUtyEJch0DKEci1SorPMiSeM8XPl7MZ3miJ60JIpQg==}
 
-  '@astryxdesign/cli@0.7.19':
-    resolution: {integrity: sha512-xmTmn5gL6EBTsX6o2F6xZQkhhbOmPqgzVkO0R25hT2fiBx/d8a/99uM16rS84e9sX2bpV/0wBRFm1Sy8D5ZFOA==}
+  '@astryxdesign/cli@0.7.21':
+    resolution: {integrity: sha512-bBsUYY+puHCHREjA5KDNP2M39mLaDsjiLuM8ibjK9riicJaZjzcTYcHRjz52PsDrrRjGex/XIrABe90yChny+g==}
     engines: {node: '>=22.13.0'}
     hasBin: true
     peerDependencies:
@@ -369,17 +369,17 @@ packages:
       '@astryxdesign/core':
         optional: true
 
-  '@astryxdesign/core@0.7.19':
-    resolution: {integrity: sha512-tdjE5pbIycdTmh6k0OzGnC71rimIFTx1e+q0zOFchnLHieCU08pYafIguPdw8xvxb2Olc0ladLaucBk6uEsgxA==}
+  '@astryxdesign/core@0.7.21':
+    resolution: {integrity: sha512-WtxVT3ZG8sMYe+qIHPii3lJxvnJje0DJ8+FKX4yRof9G32RoLi6eE2xtJE3hg42vfJHjXShX5VSn/ywB7a/0Tw==}
     peerDependencies:
       '@stylexjs/stylex': ^0.19.0
       react: '>=19.0.0'
       react-dom: '>=19.0.0'
 
-  '@astryxdesign/theme-neutral@0.7.19':
-    resolution: {integrity: sha512-KyWLGy8xhKxIQ7gEg1O6qI1VxI/A+73qkRqqbYRiyCCh3SalcqhNO32PTvaAoPOxrOsgdP5ImWG032pP7kaiZg==}
+  '@astryxdesign/theme-neutral@0.7.21':
+    resolution: {integrity: sha512-QhVjW4JNEZryWMOFvV6dOePSLUmFhv7f4HEBmNh+05EPnB6hdpcgq3o0AyIfY45L+s8Gv7AfDiCMpMi8WsI3vQ==}
     peerDependencies:
-      '@astryxdesign/core': 0.7.19
+      '@astryxdesign/core': 0.7.21
       react: '>=19'
 
   '@babel/code-frame@7.29.17':
@@ -3166,6 +3166,11 @@ packages:
     resolution: {integrity: sha512-yPDz7wqpg1/mmHLmS3tcfTfbw5f1eryXvyghYBffGdERwe+mV7ZcWzTR8LR17Kvqt3qfPurjlonmnq3MKXIOXw==}
     engines: {node: '>= 0.4'}
 
+  esbuild-wasm@0.28.2:
+    resolution: {integrity: sha512-GccVwhv3mmOUVQHCQm2Ox/rby8n/EqUwvZxE6Pjfikrq/lWw9g9WX/u9EykWnpot3Ko6j426DgQdea2xWKIAQA==}
+    engines: {node: '>=18'}
+    hasBin: true
+
   esbuild@0.28.2:
     resolution: {integrity: sha512-HKVLS8dvII+xoKW9kmqxbRKrnWEXfJJr/FZhhJmiqIB0e053QNYFqOBouTMO/k5sID4MvCiUCvv8b9M4h32wIA==}
     engines: {node: '>=18'}
@@ -5928,7 +5933,7 @@ snapshots:
       call-me-maybe: 1.0.2
       js-yaml: 4.3.2
 
-  '@astryxdesign/cli@0.7.19(@astryxdesign/core@0.7.19(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(supports-color@7.2.0)':
+  '@astryxdesign/cli@0.7.21(@astryxdesign/core@0.7.21(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(supports-color@7.2.0)':
     dependencies:
       '@babel/core': 7.29.7(supports-color@7.2.0)
       '@babel/parser': 7.29.8
@@ -5940,7 +5945,7 @@ snapshots:
       ast-types: 0.16.3
       commander: 12.1.0
       css-tree: 3.2.1
-      esbuild: 0.28.2
+      esbuild-wasm: 0.28.2
       globals: 17.14.0
       ignore: 7.0.17
       jiti: 2.7.0
@@ -5952,22 +5957,22 @@ snapshots:
       recast: 0.23.21
       zod: 4.6.7
     optionalDependencies:
-      '@astryxdesign/core': 0.7.19(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@astryxdesign/core': 0.7.21(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     transitivePeerDependencies:
       - '@babel/preset-env'
       - canvas
       - supports-color
 
-  '@astryxdesign/core@0.7.19(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@astryxdesign/core@0.7.21(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@stylexjs/stylex': 0.19.2
       intl-messageformat: 11.2.15
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@astryxdesign/theme-neutral@0.7.19(@astryxdesign/core@0.7.19(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.3)(react@19.3.1)':
+  '@astryxdesign/theme-neutral@0.7.21(@astryxdesign/core@0.7.21(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.3)(react@19.3.1)':
     dependencies:
-      '@astryxdesign/core': 0.7.19(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@astryxdesign/core': 0.7.21(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       lucide-react: 1.87.0(@types/react@19.3.3)(react@19.3.1)
       react: 19.3.1
     transitivePeerDependencies:
@@ -8850,6 +8855,8 @@ snapshots:
       is-callable: 1.2.7
       is-date-object: 1.1.0
       is-symbol: 1.1.1
+
+  esbuild-wasm@0.28.2: {}
 
   esbuild@0.28.2:
     optionalDependencies:
