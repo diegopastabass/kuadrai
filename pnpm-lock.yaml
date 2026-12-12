@@ -252,8 +252,8 @@ importers:
         specifier: 13.4.0
         version: 13.4.0(@types/react@19.3.3)(next@16.5.0(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@playwright/test@1.65.2)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)
       firebase-admin:
-        specifier: 14.5.1
-        version: 14.5.1(@firebase/app-compat@0.5.23)(@firebase/app@0.16.7)(supports-color@7.2.0)
+        specifier: 14.6.0
+        version: 14.6.0(@firebase/app-compat@0.5.23)(@firebase/app@0.16.7)(supports-color@7.2.0)
       next:
         specifier: 16.5.0
         version: 16.5.0(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@playwright/test@1.65.2)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -337,8 +337,8 @@ importers:
         specifier: workspace:*
         version: link:../shared
       firebase-admin:
-        specifier: 14.5.1
-        version: 14.5.1(@firebase/app-compat@0.5.23)(@firebase/app@0.16.7)(supports-color@7.2.0)
+        specifier: 14.6.0
+        version: 14.6.0(@firebase/app-compat@0.5.23)(@firebase/app@0.16.7)(supports-color@7.2.0)
     devDependencies:
       tsx:
         specifier: 4.23.15
@@ -3448,8 +3448,8 @@ packages:
     resolution: {integrity: sha512-78/PXT1wlLLDgTzDs7sjq9hzz0vXD+zn+7wypEe4fXQxCmdmqfGsEPQxmiCSQI3ajFV91bVSsvNtrJRiW6nGng==}
     engines: {node: '>=10'}
 
-  firebase-admin@14.5.1:
-    resolution: {integrity: sha512-3NSWRREeFCET2tyiOd0ENvRFdagi9voBRGCiNbGSIRbwuMJh2Eh/dcmItNWd82rcqd+fyW5/77/oZOZxC27/sA==}
+  firebase-admin@14.6.0:
+    resolution: {integrity: sha512-ebV0K7ElEqfFzFylxLKOmWSW+a6uf/pw2nFApMn0rBt3UepC2sQ+HK+WDkkHk78kW8p2gdTa8DtEWSNgHMGebQ==}
     engines: {node: '>=22'}
 
   firebase-tools@15.38.1:
@@ -9338,7 +9338,7 @@ snapshots:
       locate-path: 6.0.0
       path-exists: 4.0.0
 
-  firebase-admin@14.5.1(@firebase/app-compat@0.5.23)(@firebase/app@0.16.7)(supports-color@7.2.0):
+  firebase-admin@14.6.0(@firebase/app-compat@0.5.23)(@firebase/app@0.16.7)(supports-color@7.2.0):
     dependencies:
       '@fastify/busboy': 3.2.7
       '@firebase/database-compat': 2.1.8(@firebase/app-compat@0.5.23)(@firebase/app@0.16.7)
